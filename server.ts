@@ -3603,6 +3603,93 @@ app.get('/api/alumnos/validar/:rut', authenticateToken, async (req: AuthRequest,
   }
 });
 
+const normalizarRutAlumno = (raw: any): string => {
+  let clean = String(raw ?? '').trim().toUpperCase().replace(/\./g, '').replace(/\s+/g, '');
+  if (!clean) return '';
+  if (!clean.includes('-') && /^[0-9]+[0-9K]$/.test(clean) && clean.length >= 2) {
+    clean = `${clean.slice(0, -1)}-${clean.slice(-1)}`;
+  }
+  return clean;
+};
+
+// ==========================================
+// RUTA PARA LISTAR ALUMNOS DE LA INSTANCIA ACTUAL
+// ==========================================
+app.get('/api/alumnos', authenticateToken, requireRoles('admin', 'jefe_carrera', 'director', 'decano', 'docente'), async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
+  if (!instId || !isUuidString(instId)) {
+    return res.json({ total: 0, items: [] });
+  }
+
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const limitRaw = Number.parseInt(String(req.query.limit ?? '100'), 10);
+    const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(10, limitRaw)) : 100;
+
+    const totalRes = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM alumnos WHERE instancia_id = $1::uuid`,
+      [instId]
+    );
+    const total = Number(totalRes.rows[0]?.total ?? 0);
+
+    let itemsRes;
+    if (q) {
+      const likeParam = `%${q}%`;
+      itemsRes = await pool.query(
+        `SELECT id, rut, nombre_completo
+         FROM alumnos
+         WHERE instancia_id = $1::uuid
+           AND (
+             translate(lower(nombre_completo), 'áéíóúüñ', 'aeiouun') LIKE translate(lower($2), 'áéíóúüñ', 'aeiouun')
+             OR lower(replace(rut, '.', '')) LIKE lower(replace($2, '.', ''))
+           )
+         ORDER BY nombre_completo ASC
+         LIMIT $3`,
+        [instId, likeParam, limit]
+      );
+    } else {
+      itemsRes = await pool.query(
+        `SELECT id, rut, nombre_completo
+         FROM alumnos
+         WHERE instancia_id = $1::uuid
+         ORDER BY nombre_completo ASC
+         LIMIT $2`,
+        [instId, limit]
+      );
+    }
+
+    return res.json({ total, items: itemsRes.rows });
+  } catch (error: any) {
+    console.error("Error listando alumnos:", error);
+    return res.status(500).json({ error: "Error interno al listar alumnos." });
+  }
+});
+
+// ==========================================
+// RUTA PARA ELIMINAR UN ALUMNO DE LA INSTANCIA ACTUAL
+// ==========================================
+app.delete('/api/alumnos/:id', authenticateToken, requireRoles('admin', 'jefe_carrera', 'director', 'decano'), async (req: AuthRequest, res) => {
+  const { id } = req.params;
+  const instId = getEffectiveInstanciaId(req.user!);
+  if (!isUuidString(id) || !instId || !isUuidString(instId)) {
+    return res.status(400).json({ error: "Identificador inválido." });
+  }
+
+  try {
+    const result = await pool.query(
+      `DELETE FROM alumnos WHERE id = $1::uuid AND instancia_id = $2::uuid RETURNING id`,
+      [id, instId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "Registro no encontrado en esta institución." });
+    }
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error("Error eliminando alumno:", error);
+    return res.status(500).json({ error: "Error interno al eliminar registro." });
+  }
+});
+
 // ==========================================
 // RUTA PARA IMPORTAR ALUMNOS MASIVAMENTE (Optimizada, Deduplicada y por Instancia)
 // ==========================================
@@ -3610,18 +3697,28 @@ app.post('/api/alumnos/importar', authenticateToken, requireRoles('admin', 'jefe
   const { alumnos } = req.body;
   const instId = getEffectiveInstanciaId(req.user!);
 
+  if (!instId || !isUuidString(instId)) {
+    return res.status(400).json({ error: "Instancia activa no válida para importar registros." });
+  }
+
   if (!Array.isArray(alumnos) || alumnos.length === 0) {
-    return res.status(400).json({ error: "No se recibieron alumnos válidos." });
+    return res.status(400).json({ error: "No se recibieron registros válidos." });
   }
 
   try {
-    const mapaUnicos = new Map();
+    const mapaUnicos = new Map<string, { rut: string; nombre_completo: string }>();
     for (const alumno of alumnos) {
-      if (alumno?.rut && alumno?.nombre_completo) {
-        mapaUnicos.set(alumno.rut, alumno);
+      const rut = normalizarRutAlumno(alumno?.rut);
+      const nombre_completo = String(alumno?.nombre_completo ?? '').trim().replace(/\s+/g, ' ');
+      if (rut && nombre_completo) {
+        mapaUnicos.set(rut, { rut, nombre_completo });
       }
     }
     const alumnosUnicos = Array.from(mapaUnicos.values());
+
+    if (alumnosUnicos.length === 0) {
+      return res.status(400).json({ error: "Ninguna fila contenía identificador y nombre completos válidos." });
+    }
 
     const BATCH_SIZE = 1000;
     let procesados = 0;
@@ -3632,7 +3729,7 @@ app.post('/api/alumnos/importar', authenticateToken, requireRoles('admin', 'jefe
       const valuesPlaceholders: string[] = [];
       const valuesParams: any[] = [];
 
-      batch.forEach((alumno: any, index) => {
+      batch.forEach((alumno, index) => {
         const offset = index * 3;
         valuesPlaceholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}::uuid)`);
         valuesParams.push(alumno.rut, alumno.nombre_completo, instId);
@@ -3651,12 +3748,13 @@ app.post('/api/alumnos/importar', authenticateToken, requireRoles('admin', 'jefe
 
     const duplicadosEliminados = alumnos.length - alumnosUnicos.length;
     const mensajeExtra = duplicadosEliminados > 0
-      ? ` (se ignoraron ${duplicadosEliminados} RUTs duplicados en el Excel)`
+      ? ` (se omitieron ${duplicadosEliminados} filas duplicadas o incompletas)`
       : '';
 
     res.json({
       success: true,
-      message: `Éxito. Se procesaron ${procesados} alumnos${mensajeExtra}.`
+      total_procesados: procesados,
+      message: `Se procesaron ${procesados} registros en esta institución${mensajeExtra}.`
     });
   } catch (error: any) {
     console.error("Error en importación masiva:", error);

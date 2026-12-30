@@ -60,6 +60,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
   const [carreras, setCarreras] = useState<any[]>([]);
   const [asignaturas, setAsignaturas] = useState<any[]>([]);
   const [docentes, setDocentes] = useState<any[]>([]);
+  const [alumnosList, setAlumnosList] = useState<Array<{ id: string; rut: string; nombre_completo: string }>>([]);
+  const [alumnosTotal, setAlumnosTotal] = useState<number>(0);
+  const [alumnosSearch, setAlumnosSearch] = useState<string>('');
+  const [isLoadingAlumnos, setIsLoadingAlumnos] = useState<boolean>(false);
 
   // Estados de formularios para cada entidad
   const [formUsuario, setFormUsuario] = useState({
@@ -113,9 +117,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
     }
   };
 
+  const fetchAlumnos = async (query = alumnosSearch) => {
+    setIsLoadingAlumnos(true);
+    try {
+      const url = query.trim()
+        ? `/api/alumnos?q=${encodeURIComponent(query.trim())}&limit=100`
+        : '/api/alumnos?limit=100';
+      const res = await authFetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        setAlumnosTotal(Number(json?.total ?? 0));
+        setAlumnosList(Array.isArray(json?.items) ? json.items : []);
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setIsLoadingAlumnos(false);
+    }
+  };
+
   useEffect(() => {
     fetchAllData();
+    void fetchAlumnos('');
   }, [instancia?.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'alumnos') return;
+    const t = setTimeout(() => {
+      void fetchAlumnos(alumnosSearch);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [alumnosSearch, activeTab]);
 
   const showNotification = (msg: string, isError = false) => {
     if (isError) {
@@ -137,7 +169,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
   // Estado para Confirmación de Eliminación (sin window.confirm)
   const [itemAEliminar, setItemAEliminar] = useState<{
-    tabla: 'usuarios' | 'sedes' | 'campus' | 'facultades' | 'carreras' | 'asignaturas' | 'docente_asignatura';
+    tabla: 'usuarios' | 'sedes' | 'campus' | 'facultades' | 'carreras' | 'asignaturas' | 'docente_asignatura' | 'alumnos';
     id: string | number;
     nombre: string;
   } | null>(null);
@@ -247,7 +279,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
   // Solicitar confirmación in-app para eliminar
   const handleDelete = (
-    tabla: 'usuarios' | 'sedes' | 'campus' | 'facultades' | 'carreras' | 'asignaturas' | 'docente_asignatura',
+    tabla: 'usuarios' | 'sedes' | 'campus' | 'facultades' | 'carreras' | 'asignaturas' | 'docente_asignatura' | 'alumnos',
     id: string | number,
     nombre: string
   ) => {
@@ -277,6 +309,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       if (tabla === 'carreras') setCarreras(prev => prev.filter(cr => String(cr.id) !== String(id)));
       if (tabla === 'asignaturas') setAsignaturas(prev => prev.filter(a => String(a.id) !== String(id)));
       if (tabla === 'docente_asignatura') setDocentes(prev => prev.filter(d => String(d.id) !== String(id)));
+      if (tabla === 'alumnos') {
+        setAlumnosList(prev => prev.filter(a => String(a.id) !== String(id)));
+        setAlumnosTotal(prev => Math.max(0, prev - 1));
+      }
 
       setItemAEliminar(null);
       showNotification('Registro eliminado exitosamente');
@@ -784,6 +820,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           >
             <Users className="w-3.5 h-3.5 shrink-0" />
             <span>{terminologia.alumnos}</span>
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-[#EAEAEA] text-brand-secondary tabular-nums">
+              {alumnosTotal}
+            </span>
           </button>
 
         </div>
@@ -1785,21 +1824,104 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           )}
 
           {activeTab === 'alumnos' && (
-            <div className="p-8 text-center space-y-4 animate-in fade-in duration-150 bg-white rounded-2xl border border-[#DADADA] shadow-sm max-w-2xl mx-auto mt-6">
-              <div className="w-16 h-16 rounded-2xl bg-brand/10 text-brand flex items-center justify-center mx-auto">
-                <Users className="w-8 h-8" />
+            <div className="bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
+              <div className="p-4 border-b border-[#DADADA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
+                    {terminologia.alumnos} registrados ({alumnosTotal.toLocaleString('es-CL')})
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Nómina exclusiva de {instancia?.nombre || 'esta institución'}. No se comparte con otras instancias.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-48 sm:w-56">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <input
+                      type="text"
+                      placeholder="Buscar RUT o nombre..."
+                      value={alumnosSearch}
+                      onChange={(e) => setAlumnosSearch(e.target.value)}
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#F5F5F5] border border-[#DADADA] rounded-lg text-brand-secondary outline-none focus:border-brand"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsImportarAlumnosOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-brand hover:bg-brand-hover text-white font-bold text-xs rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Importar Excel</span>
+                  </button>
+                </div>
               </div>
-              <h3 className="text-lg font-bold text-brand-secondary">Gestión de {terminologia.alumnos}</h3>
-              <p className="text-sm text-[#6E6A66] max-w-md mx-auto">
-                Importa el archivo Excel con la matrícula oficial de {instancia?.nombre || 'la institución'}. El sistema actualizará los {terminologia.alumnos.toLowerCase()} existentes y agregará los nuevos.
-              </p>
-              <button
-                onClick={() => setIsImportarAlumnosOpen(true)}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-brand hover:bg-brand-hover text-white font-bold rounded-xl shadow-md transition-all cursor-pointer"
-              >
-                <Plus className="w-5 h-5" />
-                Importar {terminologia.alumnos} desde Excel
-              </button>
+
+              <div className="overflow-x-auto flex-1">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
+                      <th className="py-2.5 px-4 font-semibold w-40">RUT</th>
+                      <th className="py-2.5 px-4 font-semibold">Nombre completo</th>
+                      <th className="py-2.5 px-4 font-semibold text-right w-24">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EAEAEA]">
+                    {isLoadingAlumnos ? (
+                      <tr>
+                        <td colSpan={3} className="py-8 text-center text-slate-400">
+                          Cargando {terminologia.alumnos.toLowerCase()}...
+                        </td>
+                      </tr>
+                    ) : alumnosList.length > 0 ? (
+                      alumnosList.map((al) => (
+                        <tr key={al.id} className="hover:bg-[#F5F5F5]/80 transition-colors">
+                          <td className="py-2.5 px-4 font-mono font-medium text-brand-secondary tabular-nums">
+                            {al.rut}
+                          </td>
+                          <td className="py-2.5 px-4 font-medium text-slate-900">
+                            {al.nombre_completo}
+                          </td>
+                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              title={`Eliminar ${terminologia.alumno.toLowerCase()}`}
+                              onClick={() => handleDelete('alumnos', al.id, `${al.nombre_completo} (${al.rut})`)}
+                              className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={3} className="py-10 text-center space-y-2">
+                          <p className="text-slate-500 text-xs">
+                            {alumnosSearch
+                              ? `No se encontraron ${terminologia.alumnos.toLowerCase()} que coincidan con "${alumnosSearch}".`
+                              : `Aún no hay ${terminologia.alumnos.toLowerCase()} cargados en ${instancia?.nombre || 'esta institución'}.`}
+                          </p>
+                          {!alumnosSearch && (
+                            <button
+                              type="button"
+                              onClick={() => setIsImportarAlumnosOpen(true)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand/10 hover:bg-brand/15 text-brand rounded-lg text-xs font-semibold cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Cargar nómina desde plantilla Excel</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {alumnosTotal > 100 && alumnosList.length >= 100 && (
+                <div className="px-4 py-2 bg-[#FAFAFA] border-t border-[#EAEAEA] text-[11px] text-slate-500 tabular-nums">
+                  Mostrando los primeros 100 de {alumnosTotal.toLocaleString('es-CL')} registros. Usa el buscador para filtrar por RUT o nombre.
+                </div>
+              )}
             </div>
           )}
 
@@ -2147,7 +2269,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
         )}
 
         {isImportarAlumnosOpen && (
-          <ImportarAlumnos onClose={() => setIsImportarAlumnosOpen(false)} />
+          <ImportarAlumnos
+            onClose={() => setIsImportarAlumnosOpen(false)}
+            onImported={() => {
+              void fetchAlumnos('');
+              onDataChanged?.();
+            }}
+          />
         )}
       </div>
     </div>
