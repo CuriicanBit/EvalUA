@@ -36,6 +36,8 @@ const RESERVED_ROOT_SEGMENTS = new Set([
   'index.html',
   'admin',
   'global',
+  'instancia',
+  'instancias',
 ]);
 
 const TenantContext = createContext<TenantContextValue | null>(null);

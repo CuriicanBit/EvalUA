@@ -28,7 +28,7 @@ export default function App() {
   const [cargando, setCargando] = useState(true);
   const [subscriptionBlocked, setSubscriptionBlocked] = useState<string | null>(null);
   const [insideInstanceFromGlobal, setInsideInstanceFromGlobal] = useState(false);
-  const { setInstancia, refreshInstancia, isLoadingBrand, instancia, slugFromUrl, isGlobalMode } = useTenant();
+  const { setInstancia, refreshInstancia, isLoadingBrand, instancia, slugFromUrl, isGlobalMode, notFoundError } = useTenant();
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem('omr_token');
@@ -59,6 +59,11 @@ export default function App() {
       const token = getAuthToken();
       const userGuardado = localStorage.getItem('omr_user');
 
+      // Nunca arrastrar un X-Instance-Id antiguo en rutas globales o inexistentes
+      if (isGlobalMode || (slugFromUrl && notFoundError)) {
+        setActiveInstanceOverride(null);
+      }
+
       if (!token) {
         localStorage.removeItem('omr_user');
         setActiveInstanceOverride(null);
@@ -73,6 +78,13 @@ export default function App() {
         } catch {
           localStorage.removeItem('omr_user');
         }
+      }
+
+      // Si el slug de la URL no existe, mostrar pantalla de no encontrada sin mezclar otra instancia
+      if (slugFromUrl && notFoundError) {
+        if (parsedUser && active) setUsuario(parsedUser);
+        if (active) setCargando(false);
+        return;
       }
 
       // En raíz global (/), solo mantener sesión de Super Administrador
@@ -98,16 +110,15 @@ export default function App() {
         }
       }
 
-      // Si es super admin navegando directamente a /<slug>, enfocar esa instancia
+      // Si es super admin navegando directamente a /<slug>, forzar inmediatamente el override a esa instancia (pisando cualquier sessionStorage previo)
       if (slugFromUrl && instancia && parsedUser?.es_super_admin) {
         setActiveInstanceOverride(instancia.id);
+      } else if (!parsedUser?.es_super_admin) {
+        setActiveInstanceOverride(null);
       }
 
       if (parsedUser && active) {
         setUsuario(parsedUser);
-        if (!slugFromUrl && !isGlobalMode && parsedUser.instancia) {
-          setInstancia(parsedUser.instancia);
-        }
       }
 
       try {
@@ -169,7 +180,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [handleLogout, setInstancia, slugFromUrl, isGlobalMode, isLoadingBrand, instancia?.id]);
+  }, [handleLogout, setInstancia, slugFromUrl, isGlobalMode, isLoadingBrand, notFoundError, instancia?.id]);
 
   const handleLoginSuccess = (user: UsuarioSesion) => {
     localStorage.removeItem('pruebasDB_cache');
@@ -215,11 +226,38 @@ export default function App() {
     );
   }
 
+  // Si la URL indica un slug que no existe, mostrar pantalla clara aunque exista sesión previa
+  if (slugFromUrl && notFoundError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-100 p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-lg border border-slate-200 p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Instancia no encontrada</h1>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            No existe ninguna institución configurada con el enlace{' '}
+            <span className="font-mono font-semibold text-slate-900">/{slugFromUrl}</span>.
+          </p>
+          <p className="text-xs text-slate-500">
+            Verifica el identificador exacto (por ejemplo <span className="font-mono font-semibold text-slate-700">/uautonoma</span>) desde el Panel Global.
+          </p>
+          <a
+            href="/"
+            className="inline-flex items-center justify-center gap-2 w-full px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition-colors"
+          >
+            Ir a Administración Global
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   if (!usuario) {
     return <Login onLoginSuccess={handleLoginSuccess} />;
   }
 
-  // Raíz global (/): Super Admin aterriza directamente en la Consola Global de Instancias
+  // Raíz global (/ o /instancia): Super Admin aterriza directamente en la Consola Global de Instancias
   if (isGlobalMode && usuario.es_super_admin && !insideInstanceFromGlobal) {
     return (
       <SuperAdminConsole
