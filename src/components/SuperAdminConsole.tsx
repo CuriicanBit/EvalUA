@@ -9,7 +9,6 @@ import {
   Copy,
   ExternalLink,
   GraduationCap,
-  Layers,
   Loader2,
   LogIn,
   LogOut,
@@ -535,9 +534,11 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
         {/* Header */}
         <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 gap-4 sticky top-0 z-10">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
+            <img
+              src="/assets/aistudio/App_icon_with_answer_grid_6426c2fb_c73a0705.png"
+              alt="EvalUA"
+              className="w-9 h-9 rounded-lg object-contain bg-white border border-slate-200 shrink-0"
+            />
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
                 {isPage ? 'EvalUA · Administración Global' : 'Gestión de Instancias y Suscripciones'}

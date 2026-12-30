@@ -65,21 +65,6 @@ export function extractSlugFromLocation(): string | null {
   return null;
 }
 
-function updateFavicon(logoUrl?: string | null) {
-  if (!logoUrl) return;
-  try {
-    let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    link.href = logoUrl;
-  } catch {
-    // ignore favicon update errors
-  }
-}
-
 export const applyBrandCssVars = (inst: Partial<InstanciaPublica> | null) => {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -91,10 +76,6 @@ export const applyBrandCssVars = (inst: Partial<InstanciaPublica> | null) => {
   const appName = inst?.nombre_app || GLOBAL_PLATFORM_THEME.nombre_app;
   const subtitle = inst?.subtitulo || GLOBAL_PLATFORM_THEME.subtitulo;
   document.title = inst?.nombre ? `${appName} — ${inst.nombre}` : `${appName} — ${subtitle}`;
-
-  if (inst?.logo_url) {
-    updateFavicon(inst.logo_url);
-  }
 };
 
 export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {

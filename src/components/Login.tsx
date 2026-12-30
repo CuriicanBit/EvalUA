@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Mail, Loader2, LogIn, AlertTriangle, ArrowLeft, Layers } from 'lucide-react';
-import LottieRaw from 'lottie-react';
-import uaAnimation from '../assets/UA_SCAN.json';
+import { Lock, Mail, Loader2, LogIn, AlertTriangle, ArrowLeft } from 'lucide-react';
 import { useTenant } from '../context/TenantContext';
 
-const Lottie = ((LottieRaw as any)?.default ?? LottieRaw) as typeof LottieRaw;
+const APP_LOGO_SRC = '/assets/aistudio/App_icon_with_answer_grid_6426c2fb_c73a0705.png';
 
 export const Login: React.FC<{ onLoginSuccess: (user: any) => void }> = ({ onLoginSuccess }) => {
   const { instancia, terminologia, slugFromUrl, isGlobalMode, notFoundError } = useTenant();
@@ -91,26 +89,24 @@ export const Login: React.FC<{ onLoginSuccess: (user: any) => void }> = ({ onLog
       <div className={`max-w-md w-full bg-white rounded-2xl shadow-xl border overflow-hidden ${isGlobalMode ? 'border-slate-200' : 'border-[#DADADA]'}`}>
         <div className={`h-1.5 w-full ${isGlobalMode ? 'bg-slate-900' : 'bg-brand'}`} />
         <div className="p-8">
-          {/* Identidad dinámica: Panel Global neutro en / o identidad exclusiva de la instancia en /<slug> */}
-          <div className={`flex items-center justify-center gap-3 mb-4 pb-4 border-b ${isGlobalMode ? 'border-slate-200' : 'border-[#DADADA]'}`}>
-            {isGlobalMode ? (
-              <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-xs shrink-0">
-                <Layers className="w-5 h-5" />
-              </div>
-            ) : instancia?.logo_url && !logoError ? (
-              <img
-                src={instancia.logo_url}
-                alt={`Logo ${instName}`}
-                referrerPolicy="no-referrer"
-                onError={() => setLogoError(true)}
-                className="w-11 h-11 rounded-xl object-cover border border-[#DADADA] shadow-xs shrink-0 bg-white"
-              />
-            ) : (
-              <div className="w-11 h-11 rounded-xl bg-brand text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
-                {appName.slice(0, 2).toUpperCase()}
-              </div>
+          {/* Identidad dinámica: título neutro en / y logo institucional preservado en /<slug> */}
+          <div className={`flex items-center justify-center gap-3 mb-5 pb-4 border-b ${isGlobalMode ? 'border-slate-200' : 'border-[#DADADA]'}`}>
+            {!isGlobalMode && (
+              instancia?.logo_url && !logoError ? (
+                <img
+                  src={instancia.logo_url}
+                  alt={`Logo ${instName}`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoError(true)}
+                  className="w-11 h-11 rounded-xl object-cover border border-[#DADADA] shadow-xs shrink-0 bg-white"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-xl bg-brand text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
+                  {appName.slice(0, 2).toUpperCase()}
+                </div>
+              )
             )}
-            <div className="text-left min-w-0">
+            <div className={`${isGlobalMode ? 'text-center' : 'text-left'} min-w-0`}>
               <p className={`text-[11px] font-bold uppercase tracking-wider truncate ${isGlobalMode ? 'text-slate-500' : 'text-brand'}`}>
                 {instName}
               </p>
@@ -127,11 +123,15 @@ export const Login: React.FC<{ onLoginSuccess: (user: any) => void }> = ({ onLog
           </div>
 
           <div className="text-center mb-5">
-            {/* Animación inicial Lottie preservada */}
-            <div className="w-36 h-36 mx-auto">
-              <Lottie animationData={uaAnimation} loop={true} />
-            </div>
-            <p className={`text-xs mt-1 font-medium tracking-wide ${isGlobalMode ? 'text-slate-500' : 'text-brand-secondary/75'}`}>
+            {/* Nuevo logo de la app en reemplazo del logo animado anterior */}
+            <img
+              src={APP_LOGO_SRC}
+              alt="Logo EvalUA"
+              className={`w-28 h-28 mx-auto rounded-2xl object-contain bg-white border shadow-sm ${
+                isGlobalMode ? 'border-slate-200' : 'border-[#DADADA]'
+              }`}
+            />
+            <p className={`text-xs mt-3 font-medium tracking-wide ${isGlobalMode ? 'text-slate-500' : 'text-brand-secondary/75'}`}>
               {subtitle}
             </p>
           </div>
