@@ -36,6 +36,22 @@ export interface Terminologia {
   ambitoCarrera: string;
   subtituloSupervisor: string;
   subtituloDocente: string;
+  // Etiquetas cortas de pestañas y tablas (con concordancia de género)
+  tabSedes: string;
+  tabCampus: string;
+  tabFacultades: string;
+  registradosSedes: string;
+  registradosCampus: string;
+  registradosFacultades: string;
+  registradosCarreras: string;
+  vacioSedes: string;
+  vacioCampus: string;
+  vacioFacultades: string;
+  vacioCarreras: string;
+  vacioDocentes: string;
+  periodo: string;
+  periodoCorto: string;
+  codigoCarreraLabel: string;
   // Etiquetas hoja OMR PDF
   pdfCampoGrupoPrincipal: string;
   pdfCampoSeccion: string;
@@ -51,7 +67,7 @@ export const getTerminologia = (modalidad: ModalidadInstancia = 'superior'): Ter
       sede: 'Establecimiento',
       sedes: 'Establecimientos',
       sedePlaceholder: 'Ej: Sede Principal',
-      campus: 'Local / Pabellón',
+      campus: 'Local / Edificio',
       campusPlural: 'Locales / Edificios',
       campusPlaceholder: 'Ej: Edificio Enseñanza Media',
       facultad: 'Ciclo / Nivel',
@@ -82,6 +98,21 @@ export const getTerminologia = (modalidad: ModalidadInstancia = 'superior'): Ter
       ambitoCarrera: 'Mi Curso',
       subtituloSupervisor: 'Supervisa evaluaciones y hojas OMR de los profesores bajo tu coordinación',
       subtituloDocente: 'Selecciona una asignatura para gestionar tus pruebas y hojas OMR',
+      tabSedes: 'Establecimientos',
+      tabCampus: 'Locales',
+      tabFacultades: 'Niveles',
+      registradosSedes: 'Establecimientos registrados',
+      registradosCampus: 'Locales / Edificios registrados',
+      registradosFacultades: 'Ciclos / Niveles registrados',
+      registradosCarreras: 'Cursos registrados',
+      vacioSedes: 'No hay establecimientos registrados aún.',
+      vacioCampus: 'No hay locales o edificios registrados aún.',
+      vacioFacultades: 'No hay ciclos o niveles registrados aún.',
+      vacioCarreras: 'No hay cursos registrados aún.',
+      vacioDocentes: 'No hay profesores asignados aún.',
+      periodo: 'Periodo / Semestre',
+      periodoCorto: 'Per.',
+      codigoCarreraLabel: 'Código del Curso',
       pdfCampoGrupoPrincipal: 'CURSO:',
       pdfCampoSeccion: 'GRUPO:',
     };
@@ -126,6 +157,21 @@ export const getTerminologia = (modalidad: ModalidadInstancia = 'superior'): Ter
     ambitoCarrera: 'Mi Carrera',
     subtituloSupervisor: 'Supervisa evaluaciones y hojas OMR de los docentes bajo tu ámbito académico',
     subtituloDocente: 'Selecciona una asignatura para revisar tus evaluaciones y hojas OMR',
+    tabSedes: 'Sedes',
+    tabCampus: 'Campus',
+    tabFacultades: 'Facultades',
+    registradosSedes: 'Sedes registradas',
+    registradosCampus: 'Campus registrados',
+    registradosFacultades: 'Facultades registradas',
+    registradosCarreras: 'Carreras registradas',
+    vacioSedes: 'No hay sedes registradas aún.',
+    vacioCampus: 'No hay campus registrados aún.',
+    vacioFacultades: 'No hay facultades registradas aún.',
+    vacioCarreras: 'No hay carreras registradas aún.',
+    vacioDocentes: 'No hay docentes asignados aún.',
+    periodo: 'Semestre',
+    periodoCorto: 'Sem.',
+    codigoCarreraLabel: 'Código de Carrera',
     pdfCampoGrupoPrincipal: 'CARRERA:',
     pdfCampoSeccion: 'SECCIÓN:',
   };

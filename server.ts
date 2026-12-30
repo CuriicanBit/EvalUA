@@ -970,7 +970,7 @@ app.get('/api/instancias/public/:slug', async (req, res) => {
 
 app.post('/api/auth/login', async (req, res) => {
   await bootstrapReady;
-  const { email, password, instancia_slug } = req.body;
+  const { email, password, instancia_slug, modo_global } = req.body;
 
   if (!email || !password) {
     return res.status(400).json({ error: "Email y contraseña son requeridos." });
@@ -1002,20 +1002,27 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(401).json({ error: "Credenciales inválidas." });
     }
 
+    // Acceso desde la raíz global (/): reservado exclusivamente a Super Administradores
+    if (modo_global && !instancia_slug) {
+      if (!usuario.es_super_admin) {
+        return res.status(403).json({
+          error: 'Para ingresar a tu institución, utiliza el enlace directo asignado (ej: /uautonoma o /jimcentral).',
+        });
+      }
+    }
+
     let instRow = usuario.instancia_id ? await getInstanciaRowById(String(usuario.instancia_id)) : await getDefaultInstanciaRow();
 
-    // Si se ingresa desde un enlace de instancia específica, validar pertenencia (excepto super admin)
+    // Si se ingresa desde un enlace de instancia específica (/slug), validar pertenencia estricta
     if (instancia_slug && String(instancia_slug).trim()) {
       const requestedInst = await getInstanciaRowBySlug(String(instancia_slug).trim());
       if (!requestedInst) {
         return res.status(404).json({ error: 'La instancia solicitada no existe.' });
       }
       if (!usuario.es_super_admin && String(instRow?.id || '') !== String(requestedInst.id)) {
-        return res.status(403).json({ error: 'Tu usuario no pertenece a esta institución.' });
+        return res.status(403).json({ error: 'Esta cuenta no pertenece a esta institución.' });
       }
-      if (usuario.es_super_admin) {
-        instRow = requestedInst;
-      }
+      instRow = requestedInst;
     }
 
     const instancia = instRow ? mapInstanciaPublica(instRow) : getFallbackInstancia();

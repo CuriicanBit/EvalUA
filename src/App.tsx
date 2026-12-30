@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, LogOut } from 'lucide-react';
 import { TeacherDashboard } from './components/TeacherDashboard';
+import { SuperAdminConsole } from './components/SuperAdminConsole';
 import { Login } from './components/Login';
 import { authFetch, getAuthToken, setActiveInstanceOverride } from './utils/authFetch';
 import { useTenant } from './context/TenantContext';
@@ -26,7 +27,8 @@ export default function App() {
   const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
   const [cargando, setCargando] = useState(true);
   const [subscriptionBlocked, setSubscriptionBlocked] = useState<string | null>(null);
-  const { setInstancia, refreshInstancia, isLoadingBrand, instancia } = useTenant();
+  const [insideInstanceFromGlobal, setInsideInstanceFromGlobal] = useState(false);
+  const { setInstancia, refreshInstancia, isLoadingBrand, instancia, slugFromUrl, isGlobalMode } = useTenant();
 
   const handleLogout = useCallback(() => {
     localStorage.removeItem('omr_token');
@@ -34,9 +36,10 @@ export default function App() {
     localStorage.removeItem('pruebasDB_cache');
     setActiveInstanceOverride(null);
     setSubscriptionBlocked(null);
+    setInsideInstanceFromGlobal(false);
     setUsuario(null);
-    void refreshInstancia();
-  }, [refreshInstancia]);
+    void refreshInstancia(slugFromUrl);
+  }, [refreshInstancia, slugFromUrl]);
 
   useEffect(() => {
     const onUnauthorized = () => {
@@ -47,6 +50,9 @@ export default function App() {
   }, [handleLogout]);
 
   useEffect(() => {
+    // Esperar a conocer la instancia de la URL si hay un slug
+    if (slugFromUrl && isLoadingBrand) return;
+
     let active = true;
 
     const verificarSesion = async () => {
@@ -60,15 +66,47 @@ export default function App() {
         return;
       }
 
+      let parsedUser: UsuarioSesion | null = null;
       if (userGuardado) {
         try {
-          const parsed: UsuarioSesion = JSON.parse(userGuardado);
-          setUsuario(parsed);
-          if (parsed.instancia) {
-            setInstancia(parsed.instancia);
-          }
+          parsedUser = JSON.parse(userGuardado);
         } catch {
           localStorage.removeItem('omr_user');
+        }
+      }
+
+      // En raíz global (/), solo mantener sesión de Super Administrador
+      if (isGlobalMode && parsedUser && !parsedUser.es_super_admin) {
+        if (active) {
+          handleLogout();
+          setCargando(false);
+        }
+        return;
+      }
+
+      // En enlace directo (/<slug>), si el usuario normal pertenece a otra instancia, cerrar sesión para mostrar login de esta instancia
+      if (slugFromUrl && instancia && parsedUser && !parsedUser.es_super_admin) {
+        const userInstSlug = parsedUser.instancia?.slug?.toLowerCase();
+        const userInstId = parsedUser.home_instancia_id || parsedUser.instancia_id;
+        const sameInst = userInstSlug === slugFromUrl || (userInstId && String(userInstId) === String(instancia.id));
+        if (!sameInst) {
+          if (active) {
+            handleLogout();
+            setCargando(false);
+          }
+          return;
+        }
+      }
+
+      // Si es super admin navegando directamente a /<slug>, enfocar esa instancia
+      if (slugFromUrl && instancia && parsedUser?.es_super_admin) {
+        setActiveInstanceOverride(instancia.id);
+      }
+
+      if (parsedUser && active) {
+        setUsuario(parsedUser);
+        if (!slugFromUrl && !isGlobalMode && parsedUser.instancia) {
+          setInstancia(parsedUser.instancia);
         }
       }
 
@@ -77,13 +115,32 @@ export default function App() {
         if (res.ok) {
           const data = await res.json();
           if (data?.usuario && active) {
-            setUsuario(data.usuario);
-            localStorage.setItem('omr_user', JSON.stringify(data.usuario));
-            if (data.usuario.instancia) {
-              setInstancia(data.usuario.instancia);
+            const u: UsuarioSesion = data.usuario;
+
+            if (isGlobalMode && !u.es_super_admin) {
+              handleLogout();
+              return;
             }
-            const est = data.usuario.instancia?.estado_suscripcion;
-            if (!data.usuario.es_super_admin && (est === 'suspendida' || est === 'vencida')) {
+            if (slugFromUrl && instancia && !u.es_super_admin) {
+              const userHomeId = u.home_instancia_id || u.instancia_id;
+              if (userHomeId && String(userHomeId) !== String(instancia.id)) {
+                handleLogout();
+                return;
+              }
+            }
+
+            setUsuario(u);
+            localStorage.setItem('omr_user', JSON.stringify(u));
+
+            if (slugFromUrl && instancia) {
+              setInstancia(instancia);
+            } else if (!isGlobalMode && u.instancia) {
+              setInstancia(u.instancia);
+            }
+
+            const targetInst = slugFromUrl && instancia ? instancia : u.instancia;
+            const est = targetInst?.estado_suscripcion;
+            if (!u.es_super_admin && (est === 'suspendida' || est === 'vencida')) {
               setSubscriptionBlocked(
                 est === 'suspendida'
                   ? 'La suscripción de esta institución se encuentra suspendida.'
@@ -112,11 +169,18 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [handleLogout, setInstancia]);
+  }, [handleLogout, setInstancia, slugFromUrl, isGlobalMode, isLoadingBrand, instancia?.id]);
 
   const handleLoginSuccess = (user: UsuarioSesion) => {
     localStorage.removeItem('pruebasDB_cache');
     setSubscriptionBlocked(null);
+    if (isGlobalMode && user.es_super_admin) {
+      setActiveInstanceOverride(null);
+      setInstancia(null);
+      setInsideInstanceFromGlobal(false);
+      setUsuario(user);
+      return;
+    }
     if (user.instancia) {
       setInstancia(user.instancia);
       if (user.es_super_admin && user.instancia.id) {
@@ -128,16 +192,42 @@ export default function App() {
     setUsuario(user);
   };
 
-  if (cargando || (isLoadingBrand && !instancia && !usuario)) {
+  const handleEnterFromGlobal = (target: InstanciaPublica) => {
+    setActiveInstanceOverride(target.id);
+    setInstancia(target);
+    setInsideInstanceFromGlobal(true);
+  };
+
+  const handleBackToGlobal = () => {
+    setActiveInstanceOverride(null);
+    setInstancia(null);
+    setInsideInstanceFromGlobal(false);
+    if (window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+  };
+
+  if (cargando || (slugFromUrl && isLoadingBrand)) {
     return (
-      <div className="min-h-screen bg-brand-canvas flex flex-col items-center justify-center gap-3">
-        <div className="w-9 h-9 border-4 border-brand border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center gap-3">
+        <div className="w-9 h-9 border-4 border-slate-900 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   if (!usuario) {
     return <Login onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  // Raíz global (/): Super Admin aterriza directamente en la Consola Global de Instancias
+  if (isGlobalMode && usuario.es_super_admin && !insideInstanceFromGlobal) {
+    return (
+      <SuperAdminConsole
+        mode="page"
+        onLogout={handleLogout}
+        onEnterInstance={handleEnterFromGlobal}
+      />
+    );
   }
 
   if (subscriptionBlocked && !usuario.es_super_admin) {
@@ -172,7 +262,11 @@ export default function App() {
 
   return (
     <div className="relative">
-      <TeacherDashboard usuario={usuario} onLogout={handleLogout} />
+      <TeacherDashboard
+        usuario={usuario}
+        onLogout={handleLogout}
+        onBackToGlobal={usuario.es_super_admin && isGlobalMode ? handleBackToGlobal : undefined}
+      />
     </div>
   );
 }

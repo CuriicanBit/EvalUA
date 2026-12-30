@@ -368,10 +368,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
 
       setFormSede({ nombre: '', ciudad: '' });
-      showNotification('Sede guardada exitosamente en la base de datos');
+      showNotification(`${terminologia.sede} guardado exitosamente en la base de datos`);
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al guardar sede', true);
+      showNotification(err.message || `Error al guardar ${terminologia.sede.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -404,7 +404,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       const sedeRel = sedes.find(s => String(s.id) === String(nuevoCampus.sede_id));
       const campusConRel = {
         ...nuevoCampus,
-        sede_nombre: nuevoCampus.sede_nombre || sedeRel?.nombre || `Sede #${nuevoCampus.sede_id}`,
+        sede_nombre: nuevoCampus.sede_nombre || sedeRel?.nombre || `${terminologia.sede} #${nuevoCampus.sede_id}`,
       };
 
       setCampusList((prev) => {
@@ -413,10 +413,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
 
       setFormCampus({ nombre: '', sede_id: '', direccion: '' });
-      showNotification('Campus guardado exitosamente en la base de datos');
+      showNotification(`${terminologia.campus} guardado exitosamente en la base de datos`);
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al guardar campus', true);
+      showNotification(err.message || `Error al guardar ${terminologia.campus.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -448,7 +448,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       const campusRel = campusList.find(c => String(c.id) === String(nuevaFacultad.campus_id));
       const facConRel = {
         ...nuevaFacultad,
-        campus_nombre: nuevaFacultad.campus_nombre || campusRel?.nombre || `Campus #${nuevaFacultad.campus_id}`,
+        campus_nombre: nuevaFacultad.campus_nombre || campusRel?.nombre || `${terminologia.campus} #${nuevaFacultad.campus_id}`,
       };
 
       setFacultades((prev) => {
@@ -457,10 +457,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
 
       setFormFacultad({ nombre: '', campus_id: '' });
-      showNotification('Facultad guardada exitosamente en la base de datos');
+      showNotification(`${terminologia.facultad} guardado exitosamente en la base de datos`);
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al guardar facultad', true);
+      showNotification(err.message || `Error al guardar ${terminologia.facultad.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -493,7 +493,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       const facRel = facultades.find(f => String(f.id) === String(nuevaCarrera.facultad_id));
       const carConRel = {
         ...nuevaCarrera,
-        facultad_nombre: nuevaCarrera.facultad_nombre || facRel?.nombre || `Facultad #${nuevaCarrera.facultad_id}`,
+        facultad_nombre: nuevaCarrera.facultad_nombre || facRel?.nombre || `${terminologia.facultad} #${nuevaCarrera.facultad_id}`,
       };
 
       setCarreras((prev) => {
@@ -502,10 +502,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
 
       setFormCarrera({ nombre: '', facultad_id: '', codigo: '' });
-      showNotification('Carrera guardada exitosamente en la base de datos');
+      showNotification(`${terminologia.carrera} guardado exitosamente en la base de datos`);
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al guardar carrera', true);
+      showNotification(err.message || `Error al guardar ${terminologia.carrera.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -539,7 +539,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       const carRel = carreras.find(c => String(c.id) === String(nuevaAsignatura.carrera_id));
       const asigConRel = {
         ...nuevaAsignatura,
-        carrera_nombre: nuevaAsignatura.carrera_nombre || carRel?.nombre || `Carrera #${nuevaAsignatura.carrera_id}`,
+        carrera_nombre: nuevaAsignatura.carrera_nombre || carRel?.nombre || `${terminologia.carrera} #${nuevaAsignatura.carrera_id}`,
       };
 
       setAsignaturas((prev) => {
@@ -548,10 +548,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
 
       setFormAsignatura({ nombre: '', carrera_id: '', codigo: '', semestre: '1' });
-      showNotification('Asignatura guardada exitosamente en la base de datos');
+      showNotification(`${terminologia.asignatura} guardada exitosamente en la base de datos`);
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al guardar asignatura', true);
+      showNotification(err.message || `Error al guardar ${terminologia.asignatura.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -571,14 +571,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       });
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || 'Error al asignar docente');
+        throw new Error(errJson.error || `Error al asignar ${terminologia.docente.toLowerCase()}`);
       }
-      showNotification('Docente asignado exitosamente');
-      setFormDocente({ docente_id: '', docente_nombre: '', asignatura_id: '', seccion: 'Sección 1' });
+      showNotification(`${terminologia.docente} asignado exitosamente`);
+      setFormDocente({ docente_id: '', docente_nombre: '', asignatura_id: '', seccion: terminologia.modalidad === 'escolar' ? 'Grupo A' : 'Sección 1' });
       await fetchAllData();
       onDataChanged?.();
     } catch (err: any) {
-      showNotification(err.message || 'Error al asignar docente', true);
+      showNotification(err.message || `Error al asignar ${terminologia.docente.toLowerCase()}`, true);
     } finally {
       setIsSaving(false);
     }
@@ -586,7 +586,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
   return (
     <div className="fixed inset-0 z-50 bg-brand-secondary/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-6xl w-full shadow-2xl border border-[#DADADA] overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-3xl max-w-7xl w-full shadow-2xl border border-[#DADADA] overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
         
         {/* HEADER DEL PANEL */}
         <div className="px-6 py-4 bg-brand-secondary text-white border-b-2 border-brand flex items-center justify-between gap-4 shrink-0">
@@ -660,7 +660,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
             type="button"
             title="Usuarios y Roles"
             onClick={() => { setActiveTab('usuarios'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'usuarios'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
@@ -675,15 +675,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
           <button
             type="button"
+            title={terminologia.sedes}
             onClick={() => { setActiveTab('sedes'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'sedes'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <MapPin className="w-3.5 h-3.5 shrink-0" />
-            <span>{terminologia.sedes}</span>
+            <span>{terminologia.tabSedes}</span>
             <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-[#EAEAEA] text-brand-secondary tabular-nums">
               {sedes.length}
             </span>
@@ -691,15 +692,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
           <button
             type="button"
+            title={terminologia.campusPlural}
             onClick={() => { setActiveTab('campus'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'campus'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <Building className="w-3.5 h-3.5 shrink-0" />
-            <span>{terminologia.campusPlural}</span>
+            <span>{terminologia.tabCampus}</span>
             <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-[#EAEAEA] text-brand-secondary tabular-nums">
               {campusList.length}
             </span>
@@ -707,15 +709,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
           <button
             type="button"
+            title={terminologia.facultades}
             onClick={() => { setActiveTab('facultades'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'facultades'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <Landmark className="w-3.5 h-3.5 shrink-0" />
-            <span>{terminologia.facultades}</span>
+            <span>{terminologia.tabFacultades}</span>
             <span className="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-[#EAEAEA] text-brand-secondary tabular-nums">
               {facultades.length}
             </span>
@@ -724,7 +727,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           <button
             type="button"
             onClick={() => { setActiveTab('carreras'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'carreras'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
@@ -740,7 +743,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           <button
             type="button"
             onClick={() => { setActiveTab('asignaturas'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'asignaturas'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
@@ -757,7 +760,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
             type="button"
             title={`${terminologia.docentes} / Asignaciones`}
             onClick={() => { setActiveTab('docentes'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'docentes'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
@@ -773,7 +776,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           <button
             type="button"
             onClick={() => { setActiveTab('alumnos'); setSearchTerm(''); }}
-            className={`py-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`py-2.5 px-2.5 text-xs font-bold transition-all border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
               activeTab === 'alumnos'
                 ? 'border-brand text-brand'
                 : 'border-transparent text-[#6E6A66] hover:text-brand-secondary'
@@ -1034,7 +1037,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
-                    Sedes Registradas ({sedes.length})
+                    {terminologia.registradosSedes} ({sedes.length})
                   </h3>
                   <div className="relative w-48">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1071,7 +1074,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  title="Editar sede"
+                                  title={`Editar ${terminologia.sede.toLowerCase()}`}
                                   onClick={() => handleStartEdit('sedes', s)}
                                   className="p-1.5 text-brand-secondary hover:text-brand hover:bg-[#F5F5F5] rounded-lg transition-colors cursor-pointer border border-[#DADADA]"
                                 >
@@ -1079,7 +1082,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                                 </button>
                                 <button
                                   type="button"
-                                  title="Eliminar sede"
+                                  title={`Eliminar ${terminologia.sede.toLowerCase()}`}
                                   onClick={() => handleDelete('sedes', s.id, s.nombre)}
                                   className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
                                 >
@@ -1091,7 +1094,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         ))}
                       {sedes.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-slate-400">No hay sedes registradas aún.</td>
+                          <td colSpan={4} className="py-8 text-center text-slate-400">{terminologia.vacioSedes}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1160,7 +1163,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
-                    Campus Registrados ({campusList.length})
+                    {terminologia.registradosCampus} ({campusList.length})
                   </h3>
                   <div className="relative w-48">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1178,8 +1181,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     <thead>
                       <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
                         <th className="py-2.5 px-4 font-semibold">ID</th>
-                        <th className="py-2.5 px-4 font-semibold">Campus</th>
-                        <th className="py-2.5 px-4 font-semibold">Sede (FK)</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.campus}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.sede}</th>
                         <th className="py-2.5 px-4 font-semibold">Dirección</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Acciones</th>
                       </tr>
@@ -1196,7 +1199,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5F5F5] text-brand-secondary font-semibold text-[11px] border border-[#DADADA]">
                                 <MapPin className="w-3 h-3 text-brand" />
-                                {c.sede_nombre || `Sede #${c.sede_id}`}
+                                {c.sede_nombre || `${terminologia.sede} #${c.sede_id}`}
                               </span>
                             </td>
                             <td className="py-2.5 px-4 text-slate-500">{c.direccion || '-'}</td>
@@ -1204,7 +1207,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  title="Editar campus"
+                                  title={`Editar ${terminologia.campus.toLowerCase()}`}
                                   onClick={() => handleStartEdit('campus', c)}
                                   className="p-1.5 text-brand-secondary hover:text-brand hover:bg-[#F5F5F5] rounded-lg transition-colors cursor-pointer border border-[#DADADA]"
                                 >
@@ -1212,7 +1215,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                                 </button>
                                 <button
                                   type="button"
-                                  title="Eliminar campus"
+                                  title={`Eliminar ${terminologia.campus.toLowerCase()}`}
                                   onClick={() => handleDelete('campus', c.id, c.nombre)}
                                   className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
                                 >
@@ -1224,7 +1227,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         ))}
                       {campusList.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-8 text-center text-slate-400">No hay campus registrados aún.</td>
+                          <td colSpan={5} className="py-8 text-center text-slate-400">{terminologia.vacioCampus}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1285,7 +1288,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
-                    Facultades Registradas ({facultades.length})
+                    {terminologia.registradosFacultades} ({facultades.length})
                   </h3>
                   <div className="relative w-48">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1303,8 +1306,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     <thead>
                       <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
                         <th className="py-2.5 px-4 font-semibold">ID</th>
-                        <th className="py-2.5 px-4 font-semibold">Facultad</th>
-                        <th className="py-2.5 px-4 font-semibold">Campus (FK)</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.facultad}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.campus}</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Acciones</th>
                       </tr>
                     </thead>
@@ -1320,14 +1323,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 font-semibold text-[11px] border border-purple-100">
                                 <Building className="w-3 h-3 text-purple-500" />
-                                {f.campus_nombre || `Campus #${f.campus_id}`}
+                                {f.campus_nombre || `${terminologia.campus} #${f.campus_id}`}
                               </span>
                             </td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  title="Editar facultad"
+                                  title={`Editar ${terminologia.facultad.toLowerCase()}`}
                                   onClick={() => handleStartEdit('facultades', f)}
                                   className="p-1.5 text-brand-secondary hover:text-brand hover:bg-[#F5F5F5] rounded-lg transition-colors cursor-pointer border border-[#DADADA]"
                                 >
@@ -1335,7 +1338,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                                 </button>
                                 <button
                                   type="button"
-                                  title="Eliminar facultad"
+                                  title={`Eliminar ${terminologia.facultad.toLowerCase()}`}
                                   onClick={() => handleDelete('facultades', f.id, f.nombre)}
                                   className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
                                 >
@@ -1347,7 +1350,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         ))}
                       {facultades.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-slate-400">No hay facultades registradas aún.</td>
+                          <td colSpan={4} className="py-8 text-center text-slate-400">{terminologia.vacioFacultades}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1416,7 +1419,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
-                    Carreras Registradas ({carreras.length})
+                    {terminologia.registradosCarreras} ({carreras.length})
                   </h3>
                   <div className="relative w-48">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1434,8 +1437,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     <thead>
                       <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
                         <th className="py-2.5 px-4 font-semibold">Código</th>
-                        <th className="py-2.5 px-4 font-semibold">Carrera</th>
-                        <th className="py-2.5 px-4 font-semibold">Facultad (FK)</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.carrera}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.facultad}</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Acciones</th>
                       </tr>
                     </thead>
@@ -1449,14 +1452,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5F5F5] text-brand-secondary font-semibold text-[11px] border border-[#DADADA]">
                                 <Landmark className="w-3 h-3 text-brand" />
-                                {c.facultad_nombre || `Facultad #${c.facultad_id}`}
+                                {c.facultad_nombre || `${terminologia.facultad} #${c.facultad_id}`}
                               </span>
                             </td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  title="Editar carrera"
+                                  title={`Editar ${terminologia.carrera.toLowerCase()}`}
                                   onClick={() => handleStartEdit('carreras', c)}
                                   className="p-1.5 text-brand-secondary hover:text-brand hover:bg-[#F5F5F5] rounded-lg transition-colors cursor-pointer border border-[#DADADA]"
                                 >
@@ -1464,7 +1467,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                                 </button>
                                 <button
                                   type="button"
-                                  title="Eliminar carrera"
+                                  title={`Eliminar ${terminologia.carrera.toLowerCase()}`}
                                   onClick={() => handleDelete('carreras', c.id, c.nombre)}
                                   className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
                                 >
@@ -1476,7 +1479,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         ))}
                       {carreras.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="py-8 text-center text-slate-400">No hay carreras registradas aún.</td>
+                          <td colSpan={4} className="py-8 text-center text-slate-400">{terminologia.vacioCarreras}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1533,7 +1536,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Semestre</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.periodo}</label>
                       <input
                         type="number"
                         min={1}
@@ -1558,7 +1561,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
                 <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
-                    Asignaturas Registradas ({asignaturas.length})
+                    {terminologia.asignaturas} registradas ({asignaturas.length})
                   </h3>
                   <div className="relative w-48">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -1576,9 +1579,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     <thead>
                       <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
                         <th className="py-2.5 px-4 font-semibold">Código</th>
-                        <th className="py-2.5 px-4 font-semibold">Asignatura</th>
-                        <th className="py-2.5 px-4 font-semibold">Carrera (FK)</th>
-                        <th className="py-2.5 px-4 font-semibold">Sem.</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.asignatura}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.carrera}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.periodoCorto}</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Acciones</th>
                       </tr>
                     </thead>
@@ -1592,15 +1595,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold text-[11px] border border-emerald-100">
                                 <GraduationCap className="w-3 h-3 text-emerald-500" />
-                                {a.carrera_nombre || `Carrera #${a.carrera_id}`}
+                                {a.carrera_nombre || `${terminologia.carrera} #${a.carrera_id}`}
                               </span>
                             </td>
-                            <td className="py-2.5 px-4 text-slate-500">Sem. {a.semestre || 1}</td>
+                            <td className="py-2.5 px-4 text-slate-500">{terminologia.periodoCorto} {a.semestre || 1}</td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  title="Editar asignatura"
+                                  title={`Editar ${terminologia.asignatura.toLowerCase()}`}
                                   onClick={() => handleStartEdit('asignaturas', a)}
                                   className="p-1.5 text-brand-secondary hover:text-brand hover:bg-[#F5F5F5] rounded-lg transition-colors cursor-pointer border border-[#DADADA]"
                                 >
@@ -1608,7 +1611,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                                 </button>
                                 <button
                                   type="button"
-                                  title="Eliminar asignatura"
+                                  title={`Eliminar ${terminologia.asignatura.toLowerCase()}`}
                                   onClick={() => handleDelete('asignaturas', a.id, a.nombre)}
                                   className="p-1.5 text-brand hover:text-brand-hover hover:bg-brand/10 rounded-lg transition-colors cursor-pointer border border-brand/30"
                                 >
@@ -1733,9 +1736,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     <thead>
                       <tr className="bg-[#F5F5F5] text-brand-secondary border-b border-[#DADADA]">
                         <th className="py-2.5 px-4 font-semibold">ID</th>
-                        <th className="py-2.5 px-4 font-semibold">Docente</th>
-                        <th className="py-2.5 px-4 font-semibold">Asignatura (FK)</th>
-                        <th className="py-2.5 px-4 font-semibold">Sección</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.docente}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.asignatura}</th>
+                        <th className="py-2.5 px-4 font-semibold">{terminologia.seccion}</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Acciones</th>
                       </tr>
                     </thead>
@@ -1751,10 +1754,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4">
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-semibold text-[11px] border border-amber-200">
                                 <BookOpen className="w-3 h-3 text-amber-600" />
-                                {d.asignatura_nombre || `Asignatura #${d.asignatura_id}`}
+                                {d.asignatura_nombre || `${terminologia.asignatura} #${d.asignatura_id}`}
                               </span>
                             </td>
-                            <td className="py-2.5 px-4 text-slate-600 font-medium">{d.seccion || 'Sección 1'}</td>
+                            <td className="py-2.5 px-4 text-slate-600 font-medium">{d.seccion || (terminologia.modalidad === 'escolar' ? 'Grupo A' : 'Sección 1')}</td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
@@ -1771,7 +1774,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         ))}
                       {docentes.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="py-8 text-center text-slate-400">No hay docentes asignados aún.</td>
+                          <td colSpan={5} className="py-8 text-center text-slate-400">{terminologia.vacioDocentes}</td>
                         </tr>
                       )}
                     </tbody>
@@ -1960,14 +1963,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                 {editingItem.tabla === 'campus' && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Sede Perteneciente (FK) *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.sede} *</label>
                       <select
                         required
                         value={editFormData.sede_id || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, sede_id: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                       >
-                        <option value="">-- Seleccionar Sede --</option>
+                        <option value="">-- Seleccionar {terminologia.sede} --</option>
                         {sedes.map((s) => (
                           <option key={s.id} value={s.id}>{s.nombre}</option>
                         ))}
@@ -1977,7 +1980,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Dirección</label>
                       <input
                         type="text"
-                        placeholder="Ej: Av. Providencia 123"
+                        placeholder="Ej: Av. Principal 123"
                         value={editFormData.direccion || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, direccion: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
@@ -1988,14 +1991,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
                 {editingItem.tabla === 'facultades' && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Campus Perteneciente (FK) *</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.campus} *</label>
                     <select
                       required
                       value={editFormData.campus_id || ''}
                       onChange={(e) => setEditFormData({ ...editFormData, campus_id: e.target.value })}
                       className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                     >
-                      <option value="">-- Seleccionar Campus --</option>
+                      <option value="">-- Seleccionar {terminologia.campus} --</option>
                       {campusList.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.nombre} {c.sede_nombre ? `(${c.sede_nombre})` : ''}
@@ -2008,24 +2011,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                 {editingItem.tabla === 'carreras' && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Facultad Perteneciente (FK) *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.facultad} *</label>
                       <select
                         required
                         value={editFormData.facultad_id || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, facultad_id: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                       >
-                        <option value="">-- Seleccionar Facultad --</option>
+                        <option value="">-- Seleccionar {terminologia.facultad} --</option>
                         {facultades.map((f) => (
                           <option key={f.id} value={f.id}>{f.nombre}</option>
                         ))}
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Código de Carrera</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.codigoCarreraLabel}</label>
                       <input
                         type="text"
-                        placeholder="Ej: ICI-01"
+                        placeholder={terminologia.modalidad === 'escolar' ? 'Ej: 8B-A' : 'Ej: ICI-01'}
                         value={editFormData.codigo || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, codigo: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none uppercase"
@@ -2037,14 +2040,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                 {editingItem.tabla === 'asignaturas' && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Carrera Perteneciente (FK) *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.carrera} *</label>
                       <select
                         required
                         value={editFormData.carrera_id || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, carrera_id: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                       >
-                        <option value="">-- Seleccionar Carrera --</option>
+                        <option value="">-- Seleccionar {terminologia.carrera} --</option>
                         {carreras.map((cr) => (
                           <option key={cr.id} value={cr.id}>{cr.nombre}</option>
                         ))}
@@ -2055,14 +2058,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Código</label>
                         <input
                           type="text"
-                          placeholder="Ej: MAT-201"
+                          placeholder={terminologia.modalidad === 'escolar' ? 'Ej: MAT-8' : 'Ej: MAT-201'}
                           value={editFormData.codigo || ''}
                           onChange={(e) => setEditFormData({ ...editFormData, codigo: e.target.value })}
                           className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none uppercase"
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Semestre</label>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.periodo}</label>
                         <input
                           type="number"
                           min={1}

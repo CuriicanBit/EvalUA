@@ -7,31 +7,56 @@ interface TenantContextValue {
   setInstancia: (inst: InstanciaPublica | null) => void;
   terminologia: Terminologia;
   slugFromUrl: string | null;
+  isGlobalMode: boolean;
   isLoadingBrand: boolean;
   notFoundError: boolean;
   applyBrandTheme: (inst: Partial<InstanciaPublica> | null) => void;
   refreshInstancia: (slugOverride?: string | null) => Promise<void>;
 }
 
-const DEFAULT_BRAND = {
-  color_primario: '#DA291C',
-  color_primario_hover: '#B82116',
-  color_secundario: '#3D3935',
-  color_fondo: '#F3F3F3',
+const GLOBAL_PLATFORM_THEME = {
+  color_primario: '#0F172A',
+  color_primario_hover: '#1E293B',
+  color_secundario: '#0F172A',
+  color_fondo: '#F1F5F9',
   nombre_app: 'EvalUA',
-  subtitulo: 'Evaluación y lectura automática.',
+  subtitulo: 'Administración Global de Instancias',
 };
+
+const RESERVED_ROOT_SEGMENTS = new Set([
+  'api',
+  'assets',
+  'public',
+  'static',
+  'node_modules',
+  'favicon.ico',
+  'robots.txt',
+  'sitemap.xml',
+  'manifest.json',
+  'index.html',
+  'admin',
+  'global',
+]);
 
 const TenantContext = createContext<TenantContextValue | null>(null);
 
-function extractSlugFromLocation(): string | null {
+export function extractSlugFromLocation(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get('instancia')?.trim().toLowerCase();
     if (fromQuery) return fromQuery;
 
-    const match = window.location.pathname.match(/^\/instancia\/([a-z0-9-]+)\/?$/i);
-    if (match && match[1]) return match[1].toLowerCase();
+    const legacyMatch = window.location.pathname.match(/^\/instancia\/([a-z0-9-]+)\/?$/i);
+    if (legacyMatch && legacyMatch[1]) return legacyMatch[1].toLowerCase();
+
+    const cleanPath = window.location.pathname.replace(/\/+$/, '');
+    const directMatch = cleanPath.match(/^\/([a-z0-9][a-z0-9_-]*)$/i);
+    if (directMatch && directMatch[1]) {
+      const candidate = directMatch[1].toLowerCase();
+      if (!RESERVED_ROOT_SEGMENTS.has(candidate) && !candidate.includes('.')) {
+        return candidate;
+      }
+    }
   } catch {
     // ignore URL parsing errors
   }
@@ -56,14 +81,14 @@ function updateFavicon(logoUrl?: string | null) {
 export const applyBrandCssVars = (inst: Partial<InstanciaPublica> | null) => {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  root.style.setProperty('--brand-primary', inst?.color_primario || DEFAULT_BRAND.color_primario);
-  root.style.setProperty('--brand-primary-hover', inst?.color_primario_hover || DEFAULT_BRAND.color_primario_hover);
-  root.style.setProperty('--brand-secondary', inst?.color_secundario || DEFAULT_BRAND.color_secundario);
-  root.style.setProperty('--brand-canvas', inst?.color_fondo || DEFAULT_BRAND.color_fondo);
+  root.style.setProperty('--brand-primary', inst?.color_primario || GLOBAL_PLATFORM_THEME.color_primario);
+  root.style.setProperty('--brand-primary-hover', inst?.color_primario_hover || GLOBAL_PLATFORM_THEME.color_primario_hover);
+  root.style.setProperty('--brand-secondary', inst?.color_secundario || GLOBAL_PLATFORM_THEME.color_secundario);
+  root.style.setProperty('--brand-canvas', inst?.color_fondo || GLOBAL_PLATFORM_THEME.color_fondo);
 
-  const appName = inst?.nombre_app || DEFAULT_BRAND.nombre_app;
-  const subtitle = inst?.subtitulo || DEFAULT_BRAND.subtitulo;
-  document.title = `${appName} — ${subtitle}`;
+  const appName = inst?.nombre_app || GLOBAL_PLATFORM_THEME.nombre_app;
+  const subtitle = inst?.subtitulo || GLOBAL_PLATFORM_THEME.subtitulo;
+  document.title = inst?.nombre ? `${appName} — ${inst.nombre}` : `${appName} — ${subtitle}`;
 
   if (inst?.logo_url) {
     updateFavicon(inst.logo_url);
@@ -71,10 +96,18 @@ export const applyBrandCssVars = (inst: Partial<InstanciaPublica> | null) => {
 };
 
 export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [slugFromUrl] = useState<string | null>(() => extractSlugFromLocation());
+  const [slugFromUrl, setSlugFromUrl] = useState<string | null>(() => extractSlugFromLocation());
   const [instancia, setInstanciaState] = useState<InstanciaPublica | null>(null);
-  const [isLoadingBrand, setIsLoadingBrand] = useState<boolean>(true);
+  const [isLoadingBrand, setIsLoadingBrand] = useState<boolean>(() => Boolean(extractSlugFromLocation()));
   const [notFoundError, setNotFoundError] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setSlugFromUrl(extractSlugFromLocation());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const applyBrandTheme = useCallback((inst: Partial<InstanciaPublica> | null) => {
     applyBrandCssVars(inst);
@@ -85,20 +118,27 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (inst) {
       setNotFoundError(false);
       applyBrandCssVars(inst);
+    } else {
+      applyBrandCssVars(null);
     }
   }, []);
 
   const refreshInstancia = useCallback(
     async (slugOverride?: string | null) => {
       const targetSlug = slugOverride !== undefined ? slugOverride : slugFromUrl;
+      if (!targetSlug) {
+        setInstanciaState(null);
+        setNotFoundError(false);
+        setIsLoadingBrand(false);
+        applyBrandCssVars(null);
+        return;
+      }
+
       setIsLoadingBrand(true);
       setNotFoundError(false);
       try {
-        const url = targetSlug
-          ? `/api/instancias/public/${encodeURIComponent(targetSlug)}`
-          : '/api/instancias/default';
-        const res = await fetch(url);
-        if (res.status === 404 && targetSlug) {
+        const res = await fetch(`/api/instancias/public/${encodeURIComponent(targetSlug)}`);
+        if (res.status === 404) {
           setNotFoundError(true);
           setInstanciaState(null);
           applyBrandCssVars(null);
@@ -110,7 +150,6 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           applyBrandCssVars(data);
         }
       } catch {
-        // Keep current/default theme if offline
         applyBrandCssVars(null);
       } finally {
         setIsLoadingBrand(false);
@@ -123,6 +162,8 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void refreshInstancia(slugFromUrl);
   }, [refreshInstancia, slugFromUrl]);
 
+  const isGlobalMode = !slugFromUrl;
+
   const terminologia = useMemo(
     () => getTerminologia(instancia?.modalidad || 'superior'),
     [instancia?.modalidad],
@@ -134,6 +175,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setInstancia,
       terminologia,
       slugFromUrl,
+      isGlobalMode,
       isLoadingBrand,
       notFoundError,
       applyBrandTheme,
@@ -144,6 +186,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setInstancia,
       terminologia,
       slugFromUrl,
+      isGlobalMode,
       isLoadingBrand,
       notFoundError,
       applyBrandTheme,

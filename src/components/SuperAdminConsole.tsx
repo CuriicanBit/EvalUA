@@ -12,6 +12,7 @@ import {
   Layers,
   Loader2,
   LogIn,
+  LogOut,
   Palette,
   PauseCircle,
   Pencil,
@@ -73,7 +74,9 @@ interface SuperAdminResumen {
 }
 
 interface SuperAdminConsoleProps {
-  onClose: () => void;
+  onClose?: () => void;
+  onLogout?: () => void;
+  mode?: 'page' | 'modal';
   activeInstanceId?: string | null;
   onEnterInstance: (inst: InstanciaPublica) => void;
   onInstancesChanged?: () => void;
@@ -220,10 +223,13 @@ const emptyForm = (): FormState => ({
 
 export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   onClose,
+  onLogout,
+  mode = 'modal',
   activeInstanceId,
   onEnterInstance,
   onInstancesChanged,
 }) => {
+  const isPage = mode === 'page';
   const [tab, setTab] = useState<'instancias' | 'consumo'>('instancias');
   const [instancias, setInstancias] = useState<InstanciaAdminItem[]>([]);
   const [resumen, setResumen] = useState<SuperAdminResumen | null>(null);
@@ -501,7 +507,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   };
 
   const copyLink = async (inst: InstanciaAdminItem) => {
-    const link = `${window.location.origin}/?instancia=${encodeURIComponent(inst.slug)}`;
+    const link = `${window.location.origin}/${encodeURIComponent(inst.slug)}`;
     try {
       await navigator.clipboard.writeText(link);
       setCopiedId(inst.id);
@@ -512,17 +518,29 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5">
-      <div className="bg-slate-50 w-full max-w-6xl max-h-[94vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
+    <div
+      className={
+        isPage
+          ? 'min-h-screen bg-slate-50 flex flex-col'
+          : 'fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5'
+      }
+    >
+      <div
+        className={
+          isPage
+            ? 'bg-slate-50 w-full flex-1 flex flex-col max-w-7xl mx-auto border-x border-slate-200/80'
+            : 'bg-slate-50 w-full max-w-6xl max-h-[94vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden'
+        }
+      >
         {/* Header */}
-        <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 gap-4">
+        <div className="px-6 py-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 gap-4 sticky top-0 z-10">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
               <Layers className="w-4.5 h-4.5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">
-                Gestión de Instancias y Suscripciones
+                {isPage ? 'EvalUA · Administración Global' : 'Gestión de Instancias y Suscripciones'}
               </h2>
               <p className="text-xs text-slate-500 truncate">
                 Personalización por cliente, modalidad educativa, control de cuotas y alertas de vencimiento
@@ -548,14 +566,26 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
               <Plus className="w-3.5 h-3.5" />
               <span>Nueva instancia</span>
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-              title="Cerrar consola"
-            >
-              <X className="w-4.5 h-4.5" />
-            </button>
+            {isPage && onLogout ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                title="Cerrar sesión"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Salir</span>
+              </button>
+            ) : onClose ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                title="Cerrar consola"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -811,7 +841,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                                   </div>
                                   <div className="flex items-center gap-1.5 mt-0.5">
                                     <span className="font-mono text-[11px] text-slate-500 truncate">
-                                      ?instancia={inst.slug}
+                                      /{inst.slug}
                                     </span>
                                     <button
                                       type="button"
@@ -826,11 +856,11 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                                       )}
                                     </button>
                                     <a
-                                      href={`/?instancia=${encodeURIComponent(inst.slug)}`}
+                                      href={`/${encodeURIComponent(inst.slug)}`}
                                       target="_blank"
                                       rel="noreferrer"
                                       className="text-slate-400 hover:text-slate-700"
-                                      title="Abrir vista de acceso"
+                                      title="Abrir inicio de sesión de esta instancia"
                                     >
                                       <ExternalLink className="w-3 h-3" />
                                     </a>
@@ -1231,7 +1261,7 @@ export const SuperAdminConsole: React.FC<SuperAdminConsoleProps> = ({
                           className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-slate-500"
                         />
                         <p className="text-[10px] text-slate-500 mt-1 font-mono">
-                          Acceso: /?instancia={form.slug || 'mi-colegio'}
+                          Acceso directo: /{form.slug || 'mi-colegio'}
                         </p>
                       </div>
                     </div>

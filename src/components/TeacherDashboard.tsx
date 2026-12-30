@@ -62,9 +62,10 @@ const ASIGNATURA_BAR_CLASSES = [
 interface TeacherDashboardProps {
   usuario?: UsuarioSesion;
   onLogout?: () => void;
+  onBackToGlobal?: () => void;
 }
 
-export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onLogout }) => {
+export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onLogout, onBackToGlobal }) => {
   const { instancia, setInstancia, terminologia } = useTenant();
   const isSuperAdmin = Boolean(usuario?.es_super_admin);
   const isAdmin = usuario?.rol === 'admin' || isSuperAdmin;
@@ -511,7 +512,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   return (
     <div className="min-h-screen bg-brand-canvas flex flex-col font-sans text-brand-secondary">
       {/* Barra superior compacta cuando Super Admin está gestionando una instancia */}
-      {isSuperAdmin && instancia && !instancia.es_default && (
+      {isSuperAdmin && instancia && (onBackToGlobal || !instancia.es_default) && (
         <div className="bg-slate-900 text-white text-xs px-4 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0 truncate">
             <Building2 className="w-3.5 h-3.5 text-slate-300 shrink-0" />
@@ -520,13 +521,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
               <span className="text-slate-400"> · {terminologia.modalidadLabel}</span>
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsSuperAdminOpen(true)}
-            className="text-xs font-semibold text-white underline underline-offset-2 hover:text-slate-200 cursor-pointer shrink-0"
-          >
-            Cambiar instancia
-          </button>
+          <div className="flex items-center gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => (onBackToGlobal ? onBackToGlobal() : setIsSuperAdminOpen(true))}
+              className="text-xs font-semibold text-white underline underline-offset-2 hover:text-slate-200 cursor-pointer shrink-0"
+            >
+              {onBackToGlobal ? '← Volver al Panel Global' : 'Cambiar instancia'}
+            </button>
+          </div>
         </div>
       )}
 
