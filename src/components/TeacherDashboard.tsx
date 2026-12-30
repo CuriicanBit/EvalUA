@@ -95,8 +95,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   });
   const [isLoadingPruebas, setIsLoadingPruebas] = useState<boolean>(true);
   const [asignaturasCatalog, setAsignaturasCatalog] = useState<any[]>([]);
+  const [carrerasCatalog, setCarrerasCatalog] = useState<any[]>([]);
   const [usuariosCatalog, setUsuariosCatalog] = useState<any[]>([]);
   const [docenteFiltro, setDocenteFiltro] = useState<string>('all');
+  const isEscolar = terminologia.modalidad === 'escolar';
 
   // Estado para modal "Nueva Prueba"
   const [isNuevaPruebaModalOpen, setIsNuevaPruebaModalOpen] = useState(false);
@@ -109,6 +111,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   const [nombrePruebaNueva, setNombrePruebaNueva] = useState('');
   const [asignaturaNuevaId, setAsignaturaNuevaId] = useState<string>('');
   const [asignaturaNueva, setAsignaturaNueva] = useState('');
+  const [cursoNuevoId, setCursoNuevoId] = useState<string>('');
   const [docenteNuevoId, setDocenteNuevoId] = useState<string>(usuario?.id || '');
   const [preguntasNueva, setPreguntasNueva] = useState<string>('30');
   const [alternativasNueva, setAlternativasNueva] = useState<4 | 5>(4);
@@ -117,6 +120,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   // Estado para modal "Editar Prueba"
   const [editingPrueba, setEditingPrueba] = useState<any | null>(null);
   const [editNombre, setEditNombre] = useState('');
+  const [editCarreraId, setEditCarreraId] = useState<string>('');
   const [editPreguntas, setEditPreguntas] = useState<string>('30');
   const [editAlternativas, setEditAlternativas] = useState<4 | 5>(5);
   const [editFormas, setEditFormas] = useState<1 | 2 | 3 | 4>(1);
@@ -133,13 +137,18 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
   const fetchCatalogos = async () => {
     try {
-      const [resAsig, resUsers] = await Promise.all([
+      const [resAsig, resCar, resUsers] = await Promise.all([
         authFetch('/api/asignaturas'),
+        authFetch('/api/carreras'),
         isSupervisor ? authFetch('/api/usuarios') : Promise.resolve(null),
       ]);
       if (resAsig.ok) {
         const asigData = await resAsig.json();
         if (Array.isArray(asigData)) setAsignaturasCatalog(asigData);
+      }
+      if (resCar.ok) {
+        const carData = await resCar.json();
+        if (Array.isArray(carData)) setCarrerasCatalog(carData);
       }
       if (resUsers && resUsers.ok) {
         const userData = await resUsers.json();
@@ -317,6 +326,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
         docente_id: isAdmin && docenteNuevoId ? docenteNuevoId : usuario?.id,
         asignatura_id: matchedCatalog?.id || null,
         asignatura: asigDestino,
+        carrera_id: cursoNuevoId || null,
         nombre_prueba: nombreTrimmed,
         cantidad_preguntas: parsedPreguntas,
         cantidad_alternativas: alternativasNueva,
@@ -362,6 +372,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       setNombrePruebaNueva('');
       setAsignaturaNueva('');
       setAsignaturaNuevaId('');
+      setCursoNuevoId('');
       setDocenteNuevoId(usuario?.id || '');
       setPreguntasNueva('30');
       setAlternativasNueva(4);
@@ -416,6 +427,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
     e.stopPropagation();
     setEditingPrueba(pru);
     setEditNombre(pru.nombre || pru.nombre_prueba || '');
+    setEditCarreraId(pru.carrera_id ? String(pru.carrera_id) : '');
     setEditPreguntas(String(Number(pru.cantidad_preguntas || pru.preguntasCount || 30)));
     setEditAlternativas((Number(pru.cantidad_alternativas || pru.alternativas || 5) === 4 ? 4 : 5));
     const formasVal = Number(pru.cantidad_formas || pru.formas || 1);
@@ -433,13 +445,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
     setIsUpdatingPrueba(true);
     try {
-      const payload = {
+      const payload: any = {
         nombre: nombreTrimmed,
         cantidad_preguntas: parsedEditPreguntas,
         cantidad_alternativas: editAlternativas,
         cantidad_formas: editFormas,
         nivel_exigencia: editingPrueba.nivel_exigencia ?? 0.6,
       };
+      if (isEscolar) {
+        payload.carrera_id = editCarreraId || null;
+      }
 
       const res = await authFetch(`/api/pruebas/${editingPrueba.id}`, {
         method: 'PUT',
@@ -1215,7 +1230,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                         <option value="">-- Escribir manualmente o elegir {terminologia.asignatura.toLowerCase()} del catálogo --</option>
                         {asignaturasCatalog.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.nombre} {a.carrera_nombre ? `(${a.carrera_nombre})` : ''}
+                            {a.nombre} {a.carrera_nombre ? `(${a.carrera_nombre})` : isEscolar ? '(Transversal)' : ''}
                           </option>
                         ))}
                       </select>
@@ -1233,6 +1248,26 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   </div>
                 )}
               </div>
+
+              {isEscolar && carrerasCatalog.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
+                    {terminologia.carrera} <span className="text-brand-secondary/45 font-normal">(opcional)</span>
+                  </label>
+                  <select
+                    value={cursoNuevoId}
+                    onChange={(e) => setCursoNuevoId(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
+                  >
+                    <option value="">-- Sin {terminologia.carrera.toLowerCase()} específico --</option>
+                    {carrerasCatalog.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}{c.facultad_nombre ? ` · ${c.facultad_nombre}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-brand-secondary mb-1">
@@ -1365,6 +1400,26 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                 />
               </div>
+
+              {isEscolar && carrerasCatalog.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
+                    {terminologia.carrera} <span className="text-brand-secondary/45 font-normal">(opcional)</span>
+                  </label>
+                  <select
+                    value={editCarreraId}
+                    onChange={(e) => setEditCarreraId(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
+                  >
+                    <option value="">-- Sin {terminologia.carrera.toLowerCase()} específico --</option>
+                    {carrerasCatalog.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre}{c.facultad_nombre ? ` · ${c.facultad_nombre}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-brand-secondary mb-1">

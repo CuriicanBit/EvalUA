@@ -700,7 +700,8 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
     const p1 = `$${idx}`;
     return {
       sql: `${instClause} AND (
-        EXISTS (SELECT 1 FROM asignaturas a_jc WHERE a_jc.id = ${alias}.asignatura_id AND a_jc.carrera_id = ${p1}::uuid)
+        ${alias}.carrera_id = ${p1}::uuid
+        OR EXISTS (SELECT 1 FROM asignaturas a_jc WHERE a_jc.id = ${alias}.asignatura_id AND a_jc.carrera_id = ${p1}::uuid)
         OR EXISTS (SELECT 1 FROM usuarios u_jc WHERE u_jc.id = ${alias}.docente_id AND u_jc.carrera_id = ${p1}::uuid)
         OR EXISTS (
           SELECT 1 FROM usuarios u_jc
@@ -728,6 +729,10 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
     return {
       sql: `${instClause} AND (
         EXISTS (
+          SELECT 1 FROM carreras ca_p
+          WHERE ca_p.id = ${alias}.carrera_id AND ca_p.facultad_id = ${p1}::uuid
+        )
+        OR EXISTS (
           SELECT 1 FROM asignaturas a_dec
           JOIN carreras ca_dec ON ca_dec.id = a_dec.carrera_id
           WHERE a_dec.id = ${alias}.asignatura_id AND ca_dec.facultad_id = ${p1}::uuid
@@ -832,6 +837,8 @@ const bootstrapDatabase = async () => {
     `ALTER TABLE resultados ADD COLUMN IF NOT EXISTS instancia_id UUID`,
     `ALTER TABLE resultados ADD COLUMN IF NOT EXISTS puntajes_manuales JSONB DEFAULT '{}'::jsonb`,
     `ALTER TABLE resultados ALTER COLUMN puntaje_obtenido TYPE NUMERIC USING puntaje_obtenido::numeric`,
+    `ALTER TABLE asignaturas ALTER COLUMN carrera_id DROP NOT NULL`,
+    `ALTER TABLE pruebas ADD COLUMN IF NOT EXISTS carrera_id UUID`,
   ];
 
   for (const sql of ddlStatements) {
@@ -1863,6 +1870,7 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
     docente_id,
     asignatura,
     asignatura_id,
+    carrera_id,
     nombre_prueba,
     cantidad_preguntas,
     cantidad_alternativas,
@@ -1894,6 +1902,8 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
 
   let resolvedAsigId: string | null = asignatura_id && isUuidString(String(asignatura_id)) ? String(asignatura_id).trim() : null;
   let resolvedAsigNombre = asignatura ? String(asignatura).trim() : '';
+  let resolvedCarreraId: string | null = carrera_id && isUuidString(String(carrera_id)) ? String(carrera_id).trim() : null;
+  let resolvedCarreraNombre: string | null = null;
 
   if (isDbConfigured) {
     try {
@@ -1914,6 +1924,17 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
           resolvedAsigNombre = asigByName.rows[0].nombre;
         }
       }
+      if (resolvedCarreraId) {
+        const carRow = await pool.query(
+          'SELECT id::text AS id, nombre FROM carreras WHERE id = $1::uuid AND instancia_id = $2::uuid LIMIT 1',
+          [resolvedCarreraId, instId]
+        );
+        if (carRow.rows.length > 0) {
+          resolvedCarreraNombre = carRow.rows[0].nombre;
+        } else {
+          resolvedCarreraId = null;
+        }
+      }
     } catch {}
   }
 
@@ -1927,6 +1948,8 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
     nombre_docente: targetDocenteNombre,
     asignatura_id: resolvedAsigId,
     asignatura_nombre: resolvedAsigNombre,
+    carrera_id: resolvedCarreraId,
+    carrera_nombre: resolvedCarreraNombre,
     nombre: nombre_prueba,
     cantidad_preguntas: numPreguntas,
     cantidad_alternativas: numAlternativas,
@@ -1941,9 +1964,9 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
     try {
       const query = `
         INSERT INTO pruebas (
-          instancia_id, docente_id, nombre_docente, asignatura_id, asignatura_nombre, nombre,
+          instancia_id, docente_id, nombre_docente, asignatura_id, asignatura_nombre, carrera_id, nombre,
           cantidad_preguntas, cantidad_alternativas, cantidad_formas, pauta_respuestas
-        ) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10) RETURNING *;
+        ) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6::uuid, $7, $8, $9, $10, $11) RETURNING *;
       `;
 
       const values = [
@@ -1952,6 +1975,7 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
         targetDocenteNombre,
         resolvedAsigId,
         resolvedAsigNombre,
+        resolvedCarreraId,
         nombre_prueba,
         numPreguntas,
         numAlternativas,
@@ -1961,7 +1985,7 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
 
       const result = await safeQuery(query, values);
       if (result.rows.length > 0) {
-        const realRow = result.rows[0];
+        const realRow = { ...result.rows[0], carrera_nombre: resolvedCarreraNombre };
         const realId = String(realRow.id);
         delete memoriaPruebas[mockId];
         memoriaPruebas[realId] = realRow;
@@ -1995,7 +2019,7 @@ app.get('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
          FROM pruebas p
          LEFT JOIN asignaturas asg ON asg.id = p.asignatura_id
          LEFT JOIN usuarios u_doc ON u_doc.id = p.docente_id
-         LEFT JOIN carreras ca ON ca.id = COALESCE(asg.carrera_id, u_doc.carrera_id)
+         LEFT JOIN carreras ca ON ca.id = COALESCE(p.carrera_id, asg.carrera_id, u_doc.carrera_id)
          LEFT JOIN facultades f ON f.id = COALESCE(ca.facultad_id, u_doc.facultad_id)
          WHERE ${scope.sql}
          ORDER BY p.creado_en DESC`,
@@ -2049,7 +2073,7 @@ app.put('/api/pruebas/:id', authenticateToken, async (req: AuthRequest, res) => 
   const user = req.user!;
   const {
     nombre, cantidad_preguntas, cantidad_alternativas, cantidad_formas,
-    nivel_exigencia, pauta_respuestas, hojas_impresas
+    nivel_exigencia, pauta_respuestas, hojas_impresas, carrera_id
   } = req.body;
 
   try {
@@ -2058,7 +2082,7 @@ app.put('/api/pruebas/:id', authenticateToken, async (req: AuthRequest, res) => 
       return res.status(403).json({ error: 'No tienes permiso para modificar esta evaluación.' });
     }
 
-    const current = await pool.query('SELECT hojas_impresas, cantidad_preguntas, cantidad_alternativas FROM pruebas WHERE id = $1', [id]);
+    const current = await pool.query('SELECT hojas_impresas, cantidad_preguntas, cantidad_alternativas, instancia_id FROM pruebas WHERE id = $1', [id]);
     if (current.rows.length === 0) return res.status(404).json({ error: "Prueba no encontrada" });
 
     const pruebaActual = current.rows[0];
@@ -2077,6 +2101,19 @@ app.put('/api/pruebas/:id', authenticateToken, async (req: AuthRequest, res) => 
     const parsedPreguntas = cantidad_preguntas !== undefined ? Number.parseInt(String(cantidad_preguntas), 10) : undefined;
     const parsedAlternativas = cantidad_alternativas !== undefined ? Number.parseInt(String(cantidad_alternativas), 10) : undefined;
     const parsedFormas = cantidad_formas !== undefined ? Number.parseInt(String(cantidad_formas), 10) : undefined;
+    const shouldUpdateCarrera = carrera_id !== undefined;
+    let resolvedCarreraId: string | null = null;
+    let resolvedCarreraNombre: string | null = null;
+    if (shouldUpdateCarrera && carrera_id && isUuidString(String(carrera_id))) {
+      const carRow = await pool.query(
+        'SELECT id::text AS id, nombre FROM carreras WHERE id = $1::uuid AND instancia_id = $2::uuid LIMIT 1',
+        [String(carrera_id).trim(), pruebaActual.instancia_id || getEffectiveInstanciaId(user)]
+      );
+      if (carRow.rows.length > 0) {
+        resolvedCarreraId = carRow.rows[0].id;
+        resolvedCarreraNombre = carRow.rows[0].nombre;
+      }
+    }
 
     const query = `
       UPDATE pruebas
@@ -2086,8 +2123,9 @@ app.put('/api/pruebas/:id', authenticateToken, async (req: AuthRequest, res) => 
           cantidad_formas = COALESCE($4, cantidad_formas),
           nivel_exigencia = COALESCE($5, nivel_exigencia),
           pauta_respuestas = COALESCE($6, pauta_respuestas),
-          hojas_impresas = COALESCE($7, hojas_impresas)
-      WHERE id = $8 RETURNING *;
+          hojas_impresas = COALESCE($7, hojas_impresas),
+          carrera_id = CASE WHEN $8::boolean THEN $9::uuid ELSE carrera_id END
+      WHERE id = $10 RETURNING *;
     `;
 
     const values = [
@@ -2098,15 +2136,21 @@ app.put('/api/pruebas/:id', authenticateToken, async (req: AuthRequest, res) => 
       nivel_exigencia,
       pauta_respuestas,
       hojas_impresas,
+      shouldUpdateCarrera,
+      resolvedCarreraId,
       id
     ];
     const result = await pool.query(query, values);
     if (result.rows.length > 0) {
-      memoriaPruebas[id] = result.rows[0];
+      const updatedOut = shouldUpdateCarrera
+        ? { ...result.rows[0], carrera_nombre: resolvedCarreraNombre }
+        : result.rows[0];
+      memoriaPruebas[id] = updatedOut;
       guardarMemoria(memoriaPruebas);
       if (pauta_respuestas !== undefined || nivel_exigencia !== undefined) {
         await recalcularResultadosPrueba(result.rows[0]);
       }
+      return res.status(200).json(updatedOut);
     }
     res.status(200).json(result.rows[0]);
   } catch (error) {
@@ -2475,6 +2519,99 @@ app.post('/api/carreras', authenticateToken, requireRoles('admin'), async (req: 
   }
 });
 
+// Creación masiva de cursos (ideal para colegios: rangos 1° a 8° Básico A/B/C, etc.)
+app.post('/api/carreras/bulk', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
+  try {
+    const instId = getEffectiveInstanciaId(req.user!);
+    const cursosInput = Array.isArray(req.body?.cursos) ? req.body.cursos : [];
+    if (cursosInput.length === 0) {
+      return res.status(400).json({ error: 'Debes indicar al menos un curso para crear.' });
+    }
+    if (cursosInput.length > 200) {
+      return res.status(400).json({ error: 'Máximo 200 cursos por lote.' });
+    }
+
+    const normalizados: Array<{ nombre: string; codigo: string | null; facultad_id: string | number | null }> = [];
+    const seenInPayload = new Set<string>();
+    for (const raw of cursosInput) {
+      const nombre = String(raw?.nombre || '').trim();
+      if (!nombre) continue;
+      const key = nombre.toLowerCase();
+      if (seenInPayload.has(key)) continue;
+      seenInPayload.add(key);
+      normalizados.push({
+        nombre,
+        codigo: raw?.codigo ? String(raw.codigo).trim().toUpperCase() : null,
+        facultad_id: parseForeignId(raw?.facultad_id),
+      });
+    }
+
+    if (normalizados.length === 0) {
+      return res.status(400).json({ error: 'Ningún curso válido para crear.' });
+    }
+
+    if (activePool) {
+      const [existRes, facRes] = await Promise.all([
+        activePool.query('SELECT LOWER(TRIM(nombre)) AS key FROM carreras WHERE instancia_id = $1::uuid', [instId]),
+        activePool.query('SELECT id::text AS id, nombre FROM facultades WHERE instancia_id = $1::uuid', [instId]),
+      ]);
+      const existentes = new Set<string>(existRes.rows.map((r: any) => String(r.key)));
+      const validFacMap = new Map<string, string>(facRes.rows.map((f: any) => [String(f.id), String(f.nombre)]));
+
+      const creados: any[] = [];
+      let omitidos = 0;
+
+      for (const c of normalizados) {
+        if (existentes.has(c.nombre.toLowerCase())) {
+          omitidos++;
+          continue;
+        }
+        const facIdVal = c.facultad_id && validFacMap.has(String(c.facultad_id)) ? c.facultad_id : null;
+        const { rows } = await activePool.query(
+          'INSERT INTO carreras (nombre, facultad_id, codigo, instancia_id) VALUES ($1, $2, $3, $4::uuid) RETURNING *',
+          [c.nombre, facIdVal, c.codigo, instId]
+        );
+        if (rows[0]) {
+          creados.push({
+            ...rows[0],
+            facultad_nombre: facIdVal ? validFacMap.get(String(facIdVal)) || null : null,
+          });
+          existentes.add(c.nombre.toLowerCase());
+        }
+      }
+
+      return res.status(201).json({ creados: creados.length, omitidos, cursos: creados });
+    }
+
+    const data = cargarAcademicMemoria();
+    const existentes = new Set<string>(data.carreras.map((c: any) => String(c.nombre || '').trim().toLowerCase()));
+    const facMap = new Map<string, string>(data.facultades.map((f: any) => [String(f.id), String(f.nombre)]));
+    let nextId = data.carreras.length > 0 ? Math.max(...data.carreras.map((c: any) => Number(c.id) || 0)) + 1 : 1;
+    const creados: any[] = [];
+    let omitidos = 0;
+    for (const c of normalizados) {
+      if (existentes.has(c.nombre.toLowerCase())) {
+        omitidos++;
+        continue;
+      }
+      const item = {
+        id: nextId++,
+        nombre: c.nombre,
+        facultad_id: c.facultad_id,
+        codigo: c.codigo || '',
+      };
+      data.carreras.push(item);
+      existentes.add(c.nombre.toLowerCase());
+      creados.push({ ...item, facultad_nombre: c.facultad_id ? facMap.get(String(c.facultad_id)) || null : null });
+    }
+    guardarAcademicMemoria(data);
+    return res.status(201).json({ creados: creados.length, omitidos, cursos: creados });
+  } catch (error: any) {
+    console.error('Error POST /api/carreras/bulk:', error);
+    return res.status(500).json({ error: error.message || 'Error al generar cursos en lote' });
+  }
+});
+
 // 5. RUTAS PARA ASIGNATURAS
 app.get('/api/asignaturas', authenticateToken, async (req: AuthRequest, res) => {
   const instId = getEffectiveInstanciaId(req.user!);
@@ -2494,7 +2631,7 @@ app.get('/api/asignaturas', authenticateToken, async (req: AuthRequest, res) => 
     const carreraMap = new Map(actual.carreras.map((c: any) => [String(c.id), c.nombre]));
     const enMemoria = actual.asignaturas.map((a: any) => ({
       ...a,
-      carrera_nombre: carreraMap.get(String(a.carrera_id)) || 'Sin carrera'
+      carrera_nombre: a.carrera_id ? carreraMap.get(String(a.carrera_id)) || null : null
     }));
     return res.status(200).json(enMemoria);
   } catch (error: any) {
@@ -2503,7 +2640,7 @@ app.get('/api/asignaturas', authenticateToken, async (req: AuthRequest, res) => 
     const carreraMap = new Map(actual.carreras.map((c: any) => [String(c.id), c.nombre]));
     return res.status(200).json(actual.asignaturas.map((a: any) => ({
       ...a,
-      carrera_nombre: carreraMap.get(String(a.carrera_id)) || 'Sin carrera'
+      carrera_nombre: a.carrera_id ? carreraMap.get(String(a.carrera_id)) || null : null
     })));
   }
 });

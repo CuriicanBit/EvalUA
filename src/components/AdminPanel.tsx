@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ImportarAlumnos } from './ImportarAlumnos';
+import { GenerarCursosModal } from './GenerarCursosModal';
 import { authFetch } from '../utils/authFetch';
 import { useTenant } from '../context/TenantContext';
 import type { UsoInstancia } from '../types';
@@ -22,6 +23,7 @@ import {
   ShieldCheck,
   AlertTriangle,
   UserCheck,
+  Layers,
 } from 'lucide-react';
 
 export type AdminTab = 'usuarios' | 'sedes' | 'campus' | 'facultades' | 'carreras' | 'asignaturas' | 'docentes' | 'alumnos';
@@ -51,6 +53,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
   const [searchTerm, setSearchTerm] = useState<string>('');
 
   const [isImportarAlumnosOpen, setIsImportarAlumnosOpen] = useState(false);
+  const [isGenerarCursosOpen, setIsGenerarCursosOpen] = useState(false);
+  const isEscolar = terminologia.modalidad === 'escolar';
 
   // Estados de datos
   const [usuariosList, setUsuariosList] = useState<any[]>([]);
@@ -258,11 +262,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
           facultad_nombre: facObj ? facObj.nombre : cr.facultad_nombre
         } : cr));
       } else if (tabla === 'asignaturas') {
-        const carObj = carreras.find(cr => String(cr.id) === String(editFormData.carrera_id));
+        const carObj = editFormData.carrera_id
+          ? carreras.find(cr => String(cr.id) === String(editFormData.carrera_id))
+          : null;
         setAsignaturas(prev => prev.map(a => String(a.id) === String(item.id) ? {
           ...a,
           ...updatedRecord,
-          carrera_nombre: carObj ? carObj.nombre : a.carrera_nombre
+          carrera_id: editFormData.carrera_id || null,
+          carrera_nombre: carObj ? carObj.nombre : null
         } : a));
       }
 
@@ -551,7 +558,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
   const handleCreateAsignatura = async (e: React.FormEvent) => {
     e.preventDefault();
     const nombreTrimmed = formAsignatura.nombre.trim();
-    if (isSaving || !nombreTrimmed || !formAsignatura.carrera_id) return;
+    if (isSaving || !nombreTrimmed || (!isEscolar && !formAsignatura.carrera_id)) return;
 
     setIsSaving(true);
     try {
@@ -560,7 +567,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           nombre: nombreTrimmed,
-          carrera_id: formAsignatura.carrera_id,
+          carrera_id: formAsignatura.carrera_id || null,
           codigo: formAsignatura.codigo.trim(),
           semestre: Number(formAsignatura.semestre) || 1,
         }),
@@ -572,10 +579,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
       }
 
       const nuevaAsignatura = await res.json();
-      const carRel = carreras.find(c => String(c.id) === String(nuevaAsignatura.carrera_id));
+      const carRel = nuevaAsignatura.carrera_id
+        ? carreras.find(c => String(c.id) === String(nuevaAsignatura.carrera_id))
+        : null;
       const asigConRel = {
         ...nuevaAsignatura,
-        carrera_nombre: nuevaAsignatura.carrera_nombre || carRel?.nombre || `${terminologia.carrera} #${nuevaAsignatura.carrera_id}`,
+        carrera_nombre: nuevaAsignatura.carrera_id
+          ? (nuevaAsignatura.carrera_nombre || carRel?.nombre || `${terminologia.carrera} #${nuevaAsignatura.carrera_id}`)
+          : null,
       };
 
       setAsignaturas((prev) => {
@@ -1404,10 +1415,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Formulario Nueva Carrera */}
               <div className="bg-[#F5F5F5] border border-[#DADADA] rounded-2xl p-5 space-y-4">
-                <div className="flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-brand" />
-                  <h3 className="font-bold text-sm text-slate-900">Agregar {terminologia.carrera}</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-brand" />
+                    <h3 className="font-bold text-sm text-slate-900">Agregar {terminologia.carrera}</h3>
+                  </div>
                 </div>
+                {isEscolar && (
+                  <button
+                    type="button"
+                    onClick={() => setIsGenerarCursosOpen(true)}
+                    className="w-full py-2.5 px-3.5 bg-white hover:bg-brand/5 text-brand border border-brand/35 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 shadow-2xs"
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span>Generar varios cursos por rango</span>
+                  </button>
+                )}
                 <form onSubmit={handleCreateCarrera} className="space-y-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Nombre ({terminologia.carrera}) *</label>
@@ -1456,19 +1479,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
 
               {/* Tabla Carreras */}
               <div className="lg:col-span-2 bg-white border border-[#DADADA] rounded-2xl overflow-hidden flex flex-col">
-                <div className="p-4 border-b border-[#DADADA] flex items-center justify-between gap-3">
+                <div className="p-4 border-b border-[#DADADA] flex flex-wrap items-center justify-between gap-3">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-slate-500">
                     {terminologia.registradosCarreras} ({carreras.length})
                   </h3>
-                  <div className="relative w-48">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                    <input
-                      type="text"
-                      placeholder="Buscar..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full pl-8 pr-2.5 py-1 text-xs bg-[#F5F5F5] border border-[#DADADA] rounded-lg text-brand-secondary outline-none focus:border-brand"
-                    />
+                  <div className="flex items-center gap-2">
+                    {isEscolar && (
+                      <button
+                        type="button"
+                        onClick={() => setIsGenerarCursosOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand hover:bg-brand-hover text-white text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Generar por rango</span>
+                      </button>
+                    )}
+                    <div className="relative w-44 sm:w-48">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                      <input
+                        type="text"
+                        placeholder="Buscar..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#F5F5F5] border border-[#DADADA] rounded-lg text-brand-secondary outline-none focus:border-brand"
+                      />
+                    </div>
                   </div>
                 </div>
                 <div className="overflow-x-auto flex-1">
@@ -1550,18 +1585,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.carrera} *</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {terminologia.carrera} {isEscolar ? <span className="text-slate-400 font-normal">(opcional)</span> : '*'}
+                    </label>
                     <select
-                      required
+                      required={!isEscolar}
                       value={formAsignatura.carrera_id}
                       onChange={(e) => setFormAsignatura({ ...formAsignatura, carrera_id: e.target.value })}
                       className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                     >
-                      <option value="">-- Seleccionar {terminologia.carrera} --</option>
+                      <option value="">
+                        {isEscolar ? '-- Transversal (todos los cursos) --' : `-- Seleccionar ${terminologia.carrera} --`}
+                      </option>
                       {carreras.map((c) => (
                         <option key={c.id} value={c.id}>{c.nombre}</option>
                       ))}
                     </select>
+                    {isEscolar && (
+                      <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                        Al dejarla como transversal, podrás elegir el curso al momento de crear cada evaluación.
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -1632,10 +1676,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                             <td className="py-2.5 px-4 font-mono font-bold text-brand">{a.codigo || `#${String(a.id).substring(0, 6)}`}</td>
                             <td className="py-2.5 px-4 font-bold text-slate-900">{a.nombre}</td>
                             <td className="py-2.5 px-4">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold text-[11px] border border-emerald-100">
-                                <GraduationCap className="w-3 h-3 text-emerald-500" />
-                                {a.carrera_nombre || `${terminologia.carrera} #${a.carrera_id}`}
-                              </span>
+                              {a.carrera_id ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold text-[11px] border border-emerald-100">
+                                  <GraduationCap className="w-3 h-3 text-emerald-500" />
+                                  {a.carrera_nombre || `${terminologia.carrera} #${a.carrera_id}`}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-semibold text-[11px] border border-slate-200">
+                                  Transversal
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-4 text-slate-500">{terminologia.periodoCorto} {a.semestre || 1}</td>
                             <td className="py-2.5 px-4 text-right whitespace-nowrap">
@@ -2162,14 +2212,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
                 {editingItem.tabla === 'asignaturas' && (
                   <>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">{terminologia.carrera} *</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        {terminologia.carrera} {isEscolar ? <span className="text-slate-400 font-normal">(opcional)</span> : '*'}
+                      </label>
                       <select
-                        required
+                        required={!isEscolar}
                         value={editFormData.carrera_id || ''}
                         onChange={(e) => setEditFormData({ ...editFormData, carrera_id: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-[#DADADA] rounded-xl text-brand-secondary focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                       >
-                        <option value="">-- Seleccionar {terminologia.carrera} --</option>
+                        <option value="">
+                          {isEscolar ? '-- Transversal (todos los cursos) --' : `-- Seleccionar ${terminologia.carrera} --`}
+                        </option>
                         {carreras.map((cr) => (
                           <option key={cr.id} value={cr.id}>{cr.nombre}</option>
                         ))}
@@ -2273,6 +2327,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onDataChanged }
             onClose={() => setIsImportarAlumnosOpen(false)}
             onImported={() => {
               void fetchAlumnos('');
+              onDataChanged?.();
+            }}
+          />
+        )}
+
+        {isGenerarCursosOpen && (
+          <GenerarCursosModal
+            isOpen={isGenerarCursosOpen}
+            onClose={() => setIsGenerarCursosOpen(false)}
+            facultades={facultades}
+            existingCarreras={carreras}
+            onGenerated={(nuevosCursos, creados, omitidos) => {
+              if (nuevosCursos.length > 0) {
+                setCarreras((prev) => [...prev, ...nuevosCursos]);
+              }
+              const extra = omitidos > 0 ? ` (${omitidos} omitidos por ya existir)` : '';
+              showNotification(`Se crearon ${creados} ${creados === 1 ? 'curso' : 'cursos'} correctamente${extra}`);
               onDataChanged?.();
             }}
           />
