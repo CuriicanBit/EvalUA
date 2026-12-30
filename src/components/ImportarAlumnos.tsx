@@ -75,12 +75,12 @@ export const ImportarAlumnos: React.FC<ImportarAlumnosProps> = ({ onClose }) => 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#3D3935]/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-brand-secondary/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-[#DADADA] overflow-hidden">
         
-        <div className="bg-[#3D3935] text-white px-6 py-4 flex items-center justify-between border-b-2 border-[#DA291C]">
+        <div className="bg-brand-secondary text-white px-6 py-4 flex items-center justify-between border-b-2 border-brand">
           <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#DA291C]" />
+            <Users className="w-5 h-5 text-brand" />
             <h3 className="font-bold text-base">Importar Alumnos</h3>
           </div>
           <button onClick={onClose} disabled={isImporting} className="text-white/70 hover:text-white disabled:opacity-50 cursor-pointer">
@@ -91,28 +91,28 @@ export const ImportarAlumnos: React.FC<ImportarAlumnosProps> = ({ onClose }) => 
         <div className="p-6 space-y-4">
           {!isImporting && !resultado && (
             <>
-              <p className="text-sm text-[#3D3935]/80">
+              <p className="text-sm text-brand-secondary/80">
                 Sube el archivo oficial de matrícula (ej. "Reporte MatriculaTotal.xlsx"). El sistema leerá automáticamente las columnas <strong>ID BANNER</strong> y <strong>NOMBRES + APELLIDOS</strong>.
               </p>
-              <div className="border-2 border-dashed border-[#DA291C]/50 bg-[#DA291C]/5 rounded-xl p-8 text-center relative hover:bg-[#DA291C]/10 transition-colors">
+              <div className="border-2 border-dashed border-brand/50 bg-brand/5 rounded-xl p-8 text-center relative hover:bg-brand/10 transition-colors">
                 <input 
                   type="file" 
                   accept=".xlsx, .xls, .csv" 
                   onChange={handleFileUpload} 
                   className="absolute inset-0 opacity-0 cursor-pointer" 
                 />
-                <UploadCloud className="w-10 h-10 text-[#DA291C] mx-auto mb-2" />
-                <p className="font-bold text-[#3D3935] text-sm">Haz clic o arrastra el Excel aquí</p>
+                <UploadCloud className="w-10 h-10 text-brand mx-auto mb-2" />
+                <p className="font-bold text-brand-secondary text-sm">Haz clic o arrastra el Excel aquí</p>
               </div>
             </>
           )}
 
           {isImporting && (
             <div className="flex flex-col items-center justify-center py-8 space-y-4">
-              <Loader2 className="w-12 h-12 text-[#DA291C] animate-spin" />
+              <Loader2 className="w-12 h-12 text-brand animate-spin" />
               <div className="text-center">
-                <p className="font-bold text-[#3D3935] text-lg">Procesando datos</p>
-                <p className="text-sm text-[#3D3935]/70 mt-1">{statusMsg}</p>
+                <p className="font-bold text-brand-secondary text-lg">Procesando datos</p>
+                <p className="text-sm text-brand-secondary/70 mt-1">{statusMsg}</p>
               </div>
             </div>
           )}
@@ -128,7 +128,7 @@ export const ImportarAlumnos: React.FC<ImportarAlumnosProps> = ({ onClose }) => 
 
           {resultado && (
             <div className="flex justify-end pt-2">
-              <button onClick={onClose} className="px-4 py-2 bg-[#3D3935] hover:bg-[#2E2B28] text-white rounded-xl text-sm font-bold transition-all cursor-pointer">
+              <button onClick={onClose} className="px-4 py-2 bg-brand-secondary hover:bg-[#2E2B28] text-white rounded-xl text-sm font-bold transition-all cursor-pointer">
                 Cerrar
               </button>
             </div>

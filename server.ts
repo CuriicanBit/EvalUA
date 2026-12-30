@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 dotenv.config();
 
 console.log("🔗 URL DB ACTUAL:", process.env.DATABASE_URL ? process.env.DATABASE_URL.replace(/:[^:@]+@/, ':****@') : "NO HAY URL");
@@ -209,10 +210,38 @@ const recalcularResultadosPrueba = async (pruebaRow: any) => {
   }
 };
 
-const JWT_SECRET = process.env.JWT_SECRET || 'clave_secreta_temporal_omr_2026';
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 
 type UserRole = 'admin' | 'decano' | 'jefe_carrera' | 'director' | 'docente';
 const VALID_ROLES: UserRole[] = ['admin', 'decano', 'jefe_carrera', 'director', 'docente'];
+type ModalidadInstancia = 'superior' | 'escolar';
+type EstadoSuscripcion = 'activa' | 'por_vencer' | 'vencida' | 'suspendida';
+
+const DEFAULT_INSTANCIA_SLUG = 'uautonoma';
+const DEFAULT_UA_LOGO = '/assets/aistudio/Gemini_Generated_Image_xa17yzxa17yzxa17_168ff4f6.jpeg';
+
+export interface InstanciaPublica {
+  id: string;
+  slug: string;
+  nombre: string;
+  nombre_app: string;
+  subtitulo: string;
+  modalidad: ModalidadInstancia;
+  logo_url: string | null;
+  color_primario: string;
+  color_primario_hover: string;
+  color_secundario: string;
+  color_fondo: string;
+  plan_nombre: string;
+  suscripcion_activa: boolean;
+  fecha_inicio: string | null;
+  fecha_vencimiento: string | null;
+  dias_alerta_vencimiento: number;
+  es_default: boolean;
+  estado_suscripcion: EstadoSuscripcion;
+  dias_restantes: number | null;
+  en_alerta: boolean;
+}
 
 interface AuthUser {
   id: string;
@@ -220,10 +249,14 @@ interface AuthUser {
   nombre: string;
   email: string;
   rol: UserRole;
+  es_super_admin: boolean;
+  instancia_id: string | null;
+  home_instancia_id: string | null;
   facultad_id: string | null;
   carrera_id: string | null;
   facultad_nombre?: string | null;
   carrera_nombre?: string | null;
+  instancia?: InstanciaPublica | null;
 }
 
 interface AuthRequest extends express.Request {
@@ -240,10 +273,264 @@ const parseForeignId = (val: unknown): string | number | null => {
   return /^\d+$/.test(str) ? Number(str) : str;
 };
 
+const isValidHexColor = (val: unknown): val is string =>
+  typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
+
+const darkenHex = (hex: string, amount = 0.16): string => {
+  const clean = hex.replace('#', '');
+  const r = Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * (1 - amount)));
+  const g = Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * (1 - amount)));
+  const b = Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * (1 - amount)));
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+};
+
+const slugify = (text: string): string =>
+  text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'instancia';
+
+const validateLogoUrl = (raw: unknown): string | null => {
+  if (raw === undefined || raw === null) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  if (str.startsWith('/assets/') && !str.includes('..')) return str;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/.test(str)) {
+    if (str.length > 750_000) {
+      throw new Error('El logo es demasiado pesado. Usa una imagen menor a 500 KB.');
+    }
+    return str;
+  }
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  throw new Error('URL o imagen de logo no válida. Usa PNG, JPG, WEBP o enlace https://.');
+};
+
+const formatDateOnly = (val: any): string | null => {
+  if (!val) return null;
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const str = String(val).trim();
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return null;
+};
+
+const computeSubscriptionStatus = (row: any): {
+  estado_suscripcion: EstadoSuscripcion;
+  dias_restantes: number | null;
+  en_alerta: boolean;
+} => {
+  const activa = row.suscripcion_activa !== false;
+  const alertaDias = Math.max(0, Number(row.dias_alerta_vencimiento ?? 15));
+  let diasRestantes: number | null = null;
+
+  const fechaStr = formatDateOnly(row.fecha_vencimiento);
+  if (fechaStr) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const [y, m, d] = fechaStr.split('-').map(Number);
+    if (y && m && d) {
+      const exp = new Date(y, m - 1, d);
+      exp.setHours(0, 0, 0, 0);
+      diasRestantes = Math.round((exp.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    }
+  }
+
+  if (!activa) {
+    return { estado_suscripcion: 'suspendida', dias_restantes: diasRestantes, en_alerta: true };
+  }
+  if (diasRestantes !== null && diasRestantes < 0) {
+    return { estado_suscripcion: 'vencida', dias_restantes: diasRestantes, en_alerta: true };
+  }
+  if (alertaDias > 0 && diasRestantes !== null && diasRestantes <= alertaDias) {
+    return { estado_suscripcion: 'por_vencer', dias_restantes: diasRestantes, en_alerta: true };
+  }
+  return { estado_suscripcion: 'activa', dias_restantes: diasRestantes, en_alerta: false };
+};
+
+const mapInstanciaPublica = (row: any): InstanciaPublica => {
+  const sub = computeSubscriptionStatus(row);
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    nombre: String(row.nombre),
+    nombre_app: String(row.nombre_app || 'EvalUA'),
+    subtitulo: String(row.subtitulo || 'Evaluación y lectura automática.'),
+    modalidad: row.modalidad === 'escolar' ? 'escolar' : 'superior',
+    logo_url: row.logo_url || null,
+    color_primario: isValidHexColor(row.color_primario) ? row.color_primario : '#DA291C',
+    color_primario_hover: isValidHexColor(row.color_primario_hover)
+      ? row.color_primario_hover
+      : darkenHex(isValidHexColor(row.color_primario) ? row.color_primario : '#DA291C'),
+    color_secundario: isValidHexColor(row.color_secundario) ? row.color_secundario : '#3D3935',
+    color_fondo: isValidHexColor(row.color_fondo) ? row.color_fondo : '#F3F3F3',
+    plan_nombre: String(row.plan_nombre || 'Institucional'),
+    suscripcion_activa: row.suscripcion_activa !== false,
+    fecha_inicio: formatDateOnly(row.fecha_inicio),
+    fecha_vencimiento: formatDateOnly(row.fecha_vencimiento),
+    dias_alerta_vencimiento: Math.max(0, Number(row.dias_alerta_vencimiento ?? 15)),
+    es_default: Boolean(row.es_default),
+    ...sub,
+  };
+};
+
+let cachedDefaultInstanciaId: string | null = null;
+
+const getDefaultInstanciaRow = async (): Promise<any | null> => {
+  if (!isDbConfigured) return null;
+  const res = await pool.query(
+    `SELECT * FROM instancias WHERE es_default = TRUE OR slug = $1 ORDER BY es_default DESC, creado_en ASC LIMIT 1`,
+    [DEFAULT_INSTANCIA_SLUG]
+  );
+  if (res.rows[0]?.id) cachedDefaultInstanciaId = String(res.rows[0].id);
+  return res.rows[0] || null;
+};
+
+const getInstanciaRowById = async (id: string): Promise<any | null> => {
+  if (!isDbConfigured || !isUuidString(id)) return null;
+  const res = await pool.query(`SELECT * FROM instancias WHERE id = $1::uuid LIMIT 1`, [id]);
+  return res.rows[0] || null;
+};
+
+const getInstanciaRowBySlug = async (slug: string): Promise<any | null> => {
+  if (!isDbConfigured || !slug) return null;
+  const res = await pool.query(`SELECT * FROM instancias WHERE LOWER(slug) = LOWER(TRIM($1)) LIMIT 1`, [slug]);
+  return res.rows[0] || null;
+};
+
+const getFallbackInstancia = (): InstanciaPublica => ({
+  id: 'default',
+  slug: DEFAULT_INSTANCIA_SLUG,
+  nombre: 'Universidad Autónoma de Chile',
+  nombre_app: 'EvalUA',
+  subtitulo: 'Evaluación y lectura automática.',
+  modalidad: 'superior',
+  logo_url: DEFAULT_UA_LOGO,
+  color_primario: '#DA291C',
+  color_primario_hover: '#B82116',
+  color_secundario: '#3D3935',
+  color_fondo: '#F3F3F3',
+  plan_nombre: 'Institucional',
+  suscripcion_activa: true,
+  fecha_inicio: null,
+  fecha_vencimiento: null,
+  dias_alerta_vencimiento: 15,
+  es_default: true,
+  estado_suscripcion: 'activa',
+  dias_restantes: null,
+  en_alerta: false,
+});
+
+const getEffectiveInstanciaId = (user: AuthUser): string | null =>
+  user.instancia_id || user.home_instancia_id || cachedDefaultInstanciaId;
+
+const checkUserQuota = async (instanciaId: string | null): Promise<{ ok: boolean; used: number; max: number | null; message?: string }> => {
+  if (!isDbConfigured || !instanciaId || !isUuidString(instanciaId)) return { ok: true, used: 0, max: null };
+  const [instRes, countRes] = await Promise.all([
+    pool.query(`SELECT max_usuarios, nombre FROM instancias WHERE id = $1::uuid LIMIT 1`, [instanciaId]),
+    pool.query(`SELECT COUNT(*)::int AS total FROM usuarios WHERE instancia_id = $1::uuid`, [instanciaId]),
+  ]);
+  const max = instRes.rows[0]?.max_usuarios !== null && instRes.rows[0]?.max_usuarios !== undefined
+    ? Number(instRes.rows[0].max_usuarios)
+    : null;
+  const used = Number(countRes.rows[0]?.total ?? 0);
+  if (max !== null && used >= max) {
+    return {
+      ok: false,
+      used,
+      max,
+      message: `Se alcanzó el límite de usuarios del plan (${used}/${max}). Contacta al administrador de plataforma para ampliar tu cupo.`,
+    };
+  }
+  return { ok: true, used, max };
+};
+
+const getMonthlyReviewsCount = async (instanciaId: string): Promise<number> => {
+  const res = await pool.query(
+    `SELECT COALESCE(SUM(cantidad), 0)::int AS total
+     FROM uso_revisiones
+     WHERE instancia_id = $1::uuid
+       AND registrado_en >= date_trunc('month', CURRENT_TIMESTAMP)`,
+    [instanciaId]
+  );
+  return Number(res.rows[0]?.total ?? 0);
+};
+
+const checkReviewQuota = async (
+  instanciaId: string | null,
+  incomingCount: number
+): Promise<{ ok: boolean; used: number; max: number | null; message?: string }> => {
+  if (!isDbConfigured || !instanciaId || !isUuidString(instanciaId)) return { ok: true, used: 0, max: null };
+  const [instRes, used] = await Promise.all([
+    pool.query(`SELECT max_revisiones_mes FROM instancias WHERE id = $1::uuid LIMIT 1`, [instanciaId]),
+    getMonthlyReviewsCount(instanciaId),
+  ]);
+  const max = instRes.rows[0]?.max_revisiones_mes !== null && instRes.rows[0]?.max_revisiones_mes !== undefined
+    ? Number(instRes.rows[0].max_revisiones_mes)
+    : null;
+  if (max !== null && used + incomingCount > max) {
+    return {
+      ok: false,
+      used,
+      max,
+      message: `Límite mensual de revisiones alcanzado (${used}/${max} este mes; intentas registrar ${incomingCount}). Contacta al administrador para ampliar tu plan.`,
+    };
+  }
+  return { ok: true, used, max };
+};
+
+const recordReviewUsage = async (
+  instanciaId: string | null,
+  pruebaId: string | null,
+  usuarioId: string | null,
+  cantidad: number,
+  origen: 'lote' | 'individual' | 'escaneo'
+) => {
+  if (!isDbConfigured || !instanciaId || !isUuidString(instanciaId) || cantidad <= 0) return;
+  try {
+    await pool.query(
+      `INSERT INTO uso_revisiones (instancia_id, prueba_id, usuario_id, cantidad, origen)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5)`,
+      [
+        instanciaId,
+        pruebaId && isUuidString(pruebaId) ? pruebaId : null,
+        usuarioId && isUuidString(usuarioId) ? usuarioId : null,
+        Math.round(cantidad),
+        origen,
+      ]
+    );
+  } catch (err: any) {
+    console.warn('Aviso registrando consumo de revisiones:', err?.message || err);
+  }
+};
+
 const cargarUsuarioPorId = async (userId: string): Promise<AuthUser | null> => {
   if (!isDbConfigured) return null;
   const res = await pool.query(
     `SELECT u.id::text AS id, u.rut, u.nombre_completo, u.email, u.rol::text AS rol,
+            COALESCE(u.es_super_admin, FALSE) AS es_super_admin,
+            u.instancia_id::text AS instancia_id,
             u.facultad_id::text AS facultad_id, u.carrera_id::text AS carrera_id,
             f.nombre AS facultad_nombre, c.nombre AS carrera_nombre
      FROM usuarios u
@@ -255,16 +542,25 @@ const cargarUsuarioPorId = async (userId: string): Promise<AuthUser | null> => {
   );
   if (res.rows.length === 0) return null;
   const row = res.rows[0];
+  let instRow = row.instancia_id ? await getInstanciaRowById(row.instancia_id) : null;
+  if (!instRow) {
+    instRow = await getDefaultInstanciaRow();
+  }
+  const inst = instRow ? mapInstanciaPublica(instRow) : getFallbackInstancia();
   return {
     id: row.id,
     rut: row.rut,
     nombre: row.nombre_completo,
     email: row.email,
     rol: (VALID_ROLES.includes(row.rol) ? row.rol : 'docente') as UserRole,
+    es_super_admin: Boolean(row.es_super_admin),
+    instancia_id: instRow ? String(instRow.id) : null,
+    home_instancia_id: row.instancia_id || (instRow ? String(instRow.id) : null),
     facultad_id: row.facultad_id || null,
     carrera_id: row.carrera_id || null,
     facultad_nombre: row.facultad_nombre || null,
     carrera_nombre: row.carrera_nombre || null,
+    instancia: inst,
   };
 };
 
@@ -283,6 +579,36 @@ const authenticateToken = async (req: AuthRequest, res: express.Response, next: 
       if (!dbUser) {
         return res.status(401).json({ error: 'Usuario no válido o eliminado.' });
       }
+
+      // Permitir exclusivamente al Super Admin cambiar de instancia mediante cabecera X-Instance-Id
+      const headerInstId = req.headers['x-instance-id'];
+      if (dbUser.es_super_admin && typeof headerInstId === 'string' && isUuidString(headerInstId.trim())) {
+        const targetInst = await getInstanciaRowById(headerInstId.trim());
+        if (targetInst) {
+          dbUser.instancia_id = String(targetInst.id);
+          dbUser.instancia = mapInstanciaPublica(targetInst);
+          dbUser.rol = 'admin';
+        }
+      }
+
+      // Bloquear usuarios no super-admin si la suscripción de su instancia está suspendida o vencida
+      if (!dbUser.es_super_admin && dbUser.instancia) {
+        const st = dbUser.instancia.estado_suscripcion;
+        const allowWhileInactive =
+          req.path === '/api/auth/me' ||
+          req.path === '/api/mi-instancia';
+        if ((st === 'suspendida' || st === 'vencida') && !allowWhileInactive) {
+          return res.status(403).json({
+            code: 'SUBSCRIPTION_INACTIVE',
+            estado_suscripcion: st,
+            error:
+              st === 'suspendida'
+                ? 'La suscripción de esta instancia está suspendida temporalmente. Contacta al administrador.'
+                : 'La suscripción de esta instancia ha vencido. Renueva tu plan para continuar operando.',
+          });
+        }
+      }
+
       req.user = dbUser;
     } else {
       req.user = {
@@ -290,8 +616,12 @@ const authenticateToken = async (req: AuthRequest, res: express.Response, next: 
         nombre: String(decoded.nombre || decoded.email || 'Usuario'),
         email: String(decoded.email || ''),
         rol: (VALID_ROLES.includes(decoded.rol) ? decoded.rol : 'docente') as UserRole,
+        es_super_admin: Boolean(decoded.es_super_admin),
+        instancia_id: decoded.instancia_id ? String(decoded.instancia_id) : null,
+        home_instancia_id: decoded.instancia_id ? String(decoded.instancia_id) : null,
         facultad_id: decoded.facultad_id ? String(decoded.facultad_id) : null,
         carrera_id: decoded.carrera_id ? String(decoded.carrera_id) : null,
+        instancia: getFallbackInstancia(),
       };
     }
     next();
@@ -305,6 +635,9 @@ const requireRoles = (...roles: UserRole[]) => {
     if (!req.user) {
       return res.status(401).json({ error: 'No autenticado.' });
     }
+    if (req.user.es_super_admin) {
+      return next();
+    }
     if (!roles.includes(req.user.rol)) {
       return res.status(403).json({ error: 'No tienes permisos para realizar esta acción.' });
     }
@@ -312,16 +645,37 @@ const requireRoles = (...roles: UserRole[]) => {
   };
 };
 
+const requireSuperAdmin = (req: AuthRequest, res: express.Response, next: express.NextFunction) => {
+  if (!req.user) {
+    return res.status(401).json({ error: 'No autenticado.' });
+  }
+  if (!req.user.es_super_admin) {
+    return res.status(403).json({ error: 'Acceso reservado al Administrador de Plataforma.' });
+  }
+  next();
+};
+
 const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: string; params: any[] } => {
-  if (user.rol === 'admin') {
-    return { sql: '1=1', params: [] };
+  const instId = getEffectiveInstanciaId(user);
+  const instParams: any[] = [];
+  let idx = startIdx;
+  let instClause = '1=1';
+
+  if (instId && isUuidString(instId)) {
+    instClause = `${alias}.instancia_id = $${idx}::uuid`;
+    instParams.push(instId);
+    idx++;
+  }
+
+  if (user.rol === 'admin' || user.es_super_admin) {
+    return { sql: instClause, params: instParams };
   }
 
   if (user.rol === 'docente') {
-    const p1 = `$${startIdx}`;
-    const p2 = `$${startIdx + 1}`;
+    const p1 = `$${idx}`;
+    const p2 = `$${idx + 1}`;
     return {
-      sql: `(
+      sql: `${instClause} AND (
         ${alias}.docente_id = ${p1}::uuid
         OR (${alias}.docente_id IS NULL AND LOWER(TRIM(COALESCE(${alias}.nombre_docente, ''))) = LOWER(TRIM(${p2})))
         OR EXISTS (
@@ -335,7 +689,7 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
           WHERE asg_c.id = ${alias}.asignatura_id AND cu.docente_id = ${p1}::uuid
         )
       )`,
-      params: [user.id, user.nombre],
+      params: [...instParams, user.id, user.nombre],
     };
   }
 
@@ -343,9 +697,9 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
     if (!user.carrera_id || !isUuidString(user.carrera_id)) {
       return { sql: '1=0', params: [] };
     }
-    const p1 = `$${startIdx}`;
+    const p1 = `$${idx}`;
     return {
-      sql: `(
+      sql: `${instClause} AND (
         EXISTS (SELECT 1 FROM asignaturas a_jc WHERE a_jc.id = ${alias}.asignatura_id AND a_jc.carrera_id = ${p1}::uuid)
         OR EXISTS (SELECT 1 FROM usuarios u_jc WHERE u_jc.id = ${alias}.docente_id AND u_jc.carrera_id = ${p1}::uuid)
         OR EXISTS (
@@ -353,6 +707,7 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
           WHERE ${alias}.docente_id IS NULL
             AND LOWER(TRIM(COALESCE(${alias}.nombre_docente, ''))) = LOWER(TRIM(u_jc.nombre_completo))
             AND u_jc.carrera_id = ${p1}::uuid
+            AND u_jc.instancia_id = ${alias}.instancia_id
         )
         OR EXISTS (
           SELECT 1 FROM asignaturas a_jc
@@ -361,7 +716,7 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
             AND a_jc.carrera_id = ${p1}::uuid
         )
       )`,
-      params: [user.carrera_id],
+      params: [...instParams, user.carrera_id],
     };
   }
 
@@ -369,9 +724,9 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
     if (!user.facultad_id || !isUuidString(user.facultad_id)) {
       return { sql: '1=0', params: [] };
     }
-    const p1 = `$${startIdx}`;
+    const p1 = `$${idx}`;
     return {
-      sql: `(
+      sql: `${instClause} AND (
         EXISTS (
           SELECT 1 FROM asignaturas a_dec
           JOIN carreras ca_dec ON ca_dec.id = a_dec.carrera_id
@@ -388,6 +743,7 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
           LEFT JOIN carreras ca_dec ON ca_dec.id = u_dec.carrera_id
           WHERE ${alias}.docente_id IS NULL
             AND LOWER(TRIM(COALESCE(${alias}.nombre_docente, ''))) = LOWER(TRIM(u_dec.nombre_completo))
+            AND u_dec.instancia_id = ${alias}.instancia_id
             AND (u_dec.facultad_id = ${p1}::uuid OR ca_dec.facultad_id = ${p1}::uuid)
         )
         OR EXISTS (
@@ -398,7 +754,7 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
             AND ca_dec.facultad_id = ${p1}::uuid
         )
       )`,
-      params: [user.facultad_id],
+      params: [...instParams, user.facultad_id],
     };
   }
 
@@ -406,7 +762,6 @@ const buildPruebaScopeSql = (user: AuthUser, alias = 'p', startIdx = 1): { sql: 
 };
 
 const canAccessPrueba = async (user: AuthUser, pruebaId: string): Promise<boolean> => {
-  if (user.rol === 'admin') return true;
   if (!isDbConfigured) return true;
   if (!isUuidString(pruebaId) && !/^\d+$/.test(pruebaId)) return false;
 
@@ -418,15 +773,63 @@ const canAccessPrueba = async (user: AuthUser, pruebaId: string): Promise<boolea
   return res.rows.length > 0;
 };
 
-// Inicialización segura de esquema y usuario administrador inicial en Neon
+// Inicialización segura de esquema multi-instancia y migración automática en Neon
 const bootstrapDatabase = async () => {
   if (!isDbConfigured) return;
   const ddlStatements = [
     `ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'decano'`,
     `ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'jefe_carrera'`,
+    `CREATE TABLE IF NOT EXISTS instancias (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      slug VARCHAR(80) UNIQUE NOT NULL,
+      nombre VARCHAR(180) NOT NULL,
+      nombre_app VARCHAR(100) NOT NULL DEFAULT 'EvalUA',
+      subtitulo VARCHAR(180) DEFAULT 'Evaluación y lectura automática.',
+      modalidad VARCHAR(30) NOT NULL DEFAULT 'superior',
+      logo_url TEXT,
+      color_primario VARCHAR(7) NOT NULL DEFAULT '#DA291C',
+      color_primario_hover VARCHAR(7) NOT NULL DEFAULT '#B82116',
+      color_secundario VARCHAR(7) NOT NULL DEFAULT '#3D3935',
+      color_fondo VARCHAR(7) NOT NULL DEFAULT '#F3F3F3',
+      plan_nombre VARCHAR(80) NOT NULL DEFAULT 'Institucional',
+      suscripcion_activa BOOLEAN NOT NULL DEFAULT TRUE,
+      fecha_inicio DATE DEFAULT CURRENT_DATE,
+      fecha_vencimiento DATE,
+      dias_alerta_vencimiento INT NOT NULL DEFAULT 15,
+      max_usuarios INT,
+      max_revisiones_mes INT,
+      contacto_nombre VARCHAR(120),
+      contacto_email VARCHAR(160),
+      notas_admin TEXT,
+      es_default BOOLEAN NOT NULL DEFAULT FALSE,
+      creado_en TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      actualizado_en TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS uso_revisiones (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      instancia_id UUID NOT NULL REFERENCES instancias(id) ON DELETE CASCADE,
+      prueba_id UUID,
+      usuario_id UUID,
+      cantidad INT NOT NULL DEFAULT 1,
+      origen VARCHAR(40) NOT NULL DEFAULT 'escaneo',
+      registrado_en TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_uso_revisiones_inst_fecha ON uso_revisiones (instancia_id, registrado_en)`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS es_super_admin BOOLEAN DEFAULT FALSE`,
+    `ALTER TABLE sedes ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE campus ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE facultades ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE carreras ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE asignaturas ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE cursos ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE docente_asignatura ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE pruebas ADD COLUMN IF NOT EXISTS instancia_id UUID`,
     `ALTER TABLE pruebas ADD COLUMN IF NOT EXISTS nivel_exigencia NUMERIC DEFAULT 0.6`,
     `ALTER TABLE pruebas ADD COLUMN IF NOT EXISTS creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
     `ALTER TABLE pruebas ADD COLUMN IF NOT EXISTS docente_id UUID`,
+    `ALTER TABLE alumnos ADD COLUMN IF NOT EXISTS instancia_id UUID`,
+    `ALTER TABLE resultados ADD COLUMN IF NOT EXISTS instancia_id UUID`,
     `ALTER TABLE resultados ADD COLUMN IF NOT EXISTS puntajes_manuales JSONB DEFAULT '{}'::jsonb`,
     `ALTER TABLE resultados ALTER COLUMN puntaje_obtenido TYPE NUMERIC USING puntaje_obtenido::numeric`,
   ];
@@ -439,29 +842,135 @@ const bootstrapDatabase = async () => {
     }
   }
 
+  // Asegurar instancia por defecto (Universidad Autónoma de Chile) y asignar registros existentes
   try {
+    let defaultRow = await getDefaultInstanciaRow();
+    if (!defaultRow) {
+      const insertDef = await pool.query(
+        `INSERT INTO instancias (
+           slug, nombre, nombre_app, subtitulo, modalidad, logo_url,
+           color_primario, color_primario_hover, color_secundario, color_fondo,
+           plan_nombre, suscripcion_activa, dias_alerta_vencimiento, es_default
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,TRUE,15,TRUE)
+         ON CONFLICT (slug) DO UPDATE SET es_default = TRUE
+         RETURNING *`,
+        [
+          DEFAULT_INSTANCIA_SLUG,
+          'Universidad Autónoma de Chile',
+          'EvalUA',
+          'Evaluación y lectura automática.',
+          'superior',
+          DEFAULT_UA_LOGO,
+          '#DA291C',
+          '#B82116',
+          '#3D3935',
+          '#F3F3F3',
+          'Institucional Matriz',
+        ]
+      );
+      defaultRow = insertDef.rows[0];
+    }
+
+    const defaultId = String(defaultRow.id);
+    cachedDefaultInstanciaId = defaultId;
+
+    const tablesToBackfill = [
+      'usuarios',
+      'sedes',
+      'campus',
+      'facultades',
+      'carreras',
+      'asignaturas',
+      'cursos',
+      'docente_asignatura',
+      'pruebas',
+      'alumnos',
+      'resultados',
+    ];
+    for (const tbl of tablesToBackfill) {
+      await pool.query(`UPDATE ${tbl} SET instancia_id = $1::uuid WHERE instancia_id IS NULL`, [defaultId]).catch(() => {});
+    }
+
+    // Permitir RUTs de alumnos repetidos entre distintas instancias
+    await pool.query(`ALTER TABLE alumnos DROP CONSTRAINT IF EXISTS alumnos_rut_key`).catch(() => {});
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_alumnos_instancia_rut ON alumnos (instancia_id, rut)`).catch(() => {});
+    await pool.query(`ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_rut_key`).catch(() => {});
+    await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_instancia_rut ON usuarios (instancia_id, rut) WHERE rut IS NOT NULL AND rut <> ''`).catch(() => {});
+
+    // Promover admin inicial a Super Admin de la plataforma si aún no hay ninguno
+    const saCount = await pool.query(`SELECT COUNT(*)::int AS total FROM usuarios WHERE es_super_admin = TRUE`);
+    if ((saCount.rows[0]?.total ?? 0) === 0) {
+      const promoted = await pool.query(
+        `UPDATE usuarios SET es_super_admin = TRUE WHERE LOWER(email) = 'admin@uautonoma.cl' RETURNING id`
+      );
+      if (promoted.rows.length === 0) {
+        await pool.query(
+          `UPDATE usuarios SET es_super_admin = TRUE WHERE id = (SELECT id FROM usuarios WHERE rol = 'admin' ORDER BY creado_en ASC LIMIT 1)`
+        );
+      }
+    }
+
+    // Backfill inicial de revisiones históricas si la tabla uso_revisiones está vacía
+    const usoCount = await pool.query(`SELECT COUNT(*)::int AS total FROM uso_revisiones`);
+    if ((usoCount.rows[0]?.total ?? 0) === 0) {
+      await pool.query(
+        `INSERT INTO uso_revisiones (instancia_id, prueba_id, cantidad, origen, registrado_en)
+         SELECT COALESCE(r.instancia_id, $1::uuid), r.prueba_id, 1, 'escaneo', COALESCE(r.fecha_escaneo, CURRENT_TIMESTAMP)
+         FROM resultados r`,
+        [defaultId]
+      ).catch(() => {});
+    }
+
     const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM usuarios');
-    const total = countRes.rows[0]?.total ?? 0;
-    if (total === 0) {
+    if ((countRes.rows[0]?.total ?? 0) === 0) {
       const hash = await bcrypt.hash('Admin123!', 10);
       await pool.query(
-        `INSERT INTO usuarios (rut, nombre_completo, email, password_hash, rol)
-         VALUES ($1, $2, $3, $4, 'admin')
+        `INSERT INTO usuarios (rut, nombre_completo, email, password_hash, rol, instancia_id, es_super_admin)
+         VALUES ($1, $2, $3, $4, 'admin', $5::uuid, TRUE)
          ON CONFLICT DO NOTHING`,
-        ['00000000-0', 'Administrador General', 'admin@uautonoma.cl', hash]
+        ['00000000-0', 'Administrador General', 'admin@uautonoma.cl', hash, defaultId]
       );
       console.log('👤 Usuario administrador inicial creado: admin@uautonoma.cl');
     }
   } catch (err: any) {
-    console.warn('Nota bootstrap usuario admin:', err?.message || err);
+    console.warn('Nota bootstrap instancias:', err?.message || err);
   }
 };
 
 const bootstrapReady = bootstrapDatabase();
 
+// ========================================================
+// RUTAS PÚBLICAS DE PERSONALIZACIÓN POR INSTANCIA
+// ========================================================
+app.get('/api/instancias/default', async (_req, res) => {
+  await bootstrapReady;
+  try {
+    const row = await getDefaultInstanciaRow();
+    return res.json(row ? mapInstanciaPublica(row) : getFallbackInstancia());
+  } catch (error) {
+    console.error('Error GET /api/instancias/default:', error);
+    return res.json(getFallbackInstancia());
+  }
+});
+
+app.get('/api/instancias/public/:slug', async (req, res) => {
+  await bootstrapReady;
+  try {
+    const slug = String(req.params.slug || '').trim().toLowerCase();
+    const row = await getInstanciaRowBySlug(slug);
+    if (!row) {
+      return res.status(404).json({ error: 'Instancia no encontrada.' });
+    }
+    return res.json(mapInstanciaPublica(row));
+  } catch (error: any) {
+    console.error('Error GET /api/instancias/public/:slug:', error);
+    return res.status(500).json({ error: 'Error cargando configuración de la instancia.' });
+  }
+});
+
 app.post('/api/auth/login', async (req, res) => {
   await bootstrapReady;
-  const { email, password } = req.body;
+  const { email, password, instancia_slug } = req.body;
 
   if (!email || !password) {
     return res.status(400).json({ error: "Email y contraseña son requeridos." });
@@ -469,7 +978,8 @@ app.post('/api/auth/login', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT u.*, f.nombre AS facultad_nombre, c.nombre AS carrera_nombre
+      `SELECT u.*, COALESCE(u.es_super_admin, FALSE) AS es_super_admin,
+              f.nombre AS facultad_nombre, c.nombre AS carrera_nombre
        FROM usuarios u
        LEFT JOIN facultades f ON f.id = u.facultad_id
        LEFT JOIN carreras c ON c.id = u.carrera_id
@@ -492,12 +1002,44 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(401).json({ error: "Credenciales inválidas." });
     }
 
+    let instRow = usuario.instancia_id ? await getInstanciaRowById(String(usuario.instancia_id)) : await getDefaultInstanciaRow();
+
+    // Si se ingresa desde un enlace de instancia específica, validar pertenencia (excepto super admin)
+    if (instancia_slug && String(instancia_slug).trim()) {
+      const requestedInst = await getInstanciaRowBySlug(String(instancia_slug).trim());
+      if (!requestedInst) {
+        return res.status(404).json({ error: 'La instancia solicitada no existe.' });
+      }
+      if (!usuario.es_super_admin && String(instRow?.id || '') !== String(requestedInst.id)) {
+        return res.status(403).json({ error: 'Tu usuario no pertenece a esta institución.' });
+      }
+      if (usuario.es_super_admin) {
+        instRow = requestedInst;
+      }
+    }
+
+    const instancia = instRow ? mapInstanciaPublica(instRow) : getFallbackInstancia();
+
+    // Verificar estado de suscripción para usuarios no super-admin
+    if (!usuario.es_super_admin && (instancia.estado_suscripcion === 'suspendida' || instancia.estado_suscripcion === 'vencida')) {
+      return res.status(403).json({
+        code: 'SUBSCRIPTION_INACTIVE',
+        estado_suscripcion: instancia.estado_suscripcion,
+        error:
+          instancia.estado_suscripcion === 'suspendida'
+            ? `El acceso a ${instancia.nombre} está suspendido temporalmente. Contacta al administrador.`
+            : `La suscripción de ${instancia.nombre} venció el ${instancia.fecha_vencimiento}. Contacta al administrador para renovarla.`,
+      });
+    }
+
     const token = jwt.sign(
       {
         id: usuario.id,
         nombre: usuario.nombre_completo,
         email: usuario.email,
         rol: usuario.rol,
+        es_super_admin: Boolean(usuario.es_super_admin),
+        instancia_id: instRow ? String(instRow.id) : null,
         facultad_id: usuario.facultad_id || null,
         carrera_id: usuario.carrera_id || null,
       },
@@ -514,10 +1056,14 @@ app.post('/api/auth/login', async (req, res) => {
         nombre: usuario.nombre_completo,
         email: usuario.email,
         rol: usuario.rol,
+        es_super_admin: Boolean(usuario.es_super_admin),
+        instancia_id: instRow ? String(instRow.id) : null,
+        home_instancia_id: usuario.instancia_id ? String(usuario.instancia_id) : (instRow ? String(instRow.id) : null),
         facultad_id: usuario.facultad_id || null,
         carrera_id: usuario.carrera_id || null,
         facultad_nombre: usuario.facultad_nombre || null,
         carrera_nombre: usuario.carrera_nombre || null,
+        instancia,
       }
     });
   } catch (error) {
@@ -528,6 +1074,501 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.get('/api/auth/me', authenticateToken, async (req: AuthRequest, res) => {
   res.json({ success: true, usuario: req.user });
+});
+
+app.get('/api/mi-instancia', authenticateToken, async (req: AuthRequest, res) => {
+  try {
+    const instId = getEffectiveInstanciaId(req.user!);
+    if (!isDbConfigured || !instId || !isUuidString(instId)) {
+      return res.json({ instancia: getFallbackInstancia(), uso: { usuarios: 0, max_usuarios: null, revisiones_mes: 0, max_revisiones_mes: null } });
+    }
+    const instRow = await getInstanciaRowById(instId);
+    if (!instRow) {
+      return res.status(404).json({ error: 'Instancia no encontrada.' });
+    }
+    const [usuariosRes, revisionesMes, pruebasRes] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM usuarios WHERE instancia_id = $1::uuid`, [instId]),
+      getMonthlyReviewsCount(instId),
+      pool.query(`SELECT COUNT(*)::int AS total FROM pruebas WHERE instancia_id = $1::uuid`, [instId]),
+    ]);
+    return res.json({
+      instancia: mapInstanciaPublica(instRow),
+      uso: {
+        usuarios: Number(usuariosRes.rows[0]?.total ?? 0),
+        max_usuarios: instRow.max_usuarios !== null ? Number(instRow.max_usuarios) : null,
+        revisiones_mes: revisionesMes,
+        max_revisiones_mes: instRow.max_revisiones_mes !== null ? Number(instRow.max_revisiones_mes) : null,
+        pruebas: Number(pruebasRes.rows[0]?.total ?? 0),
+      },
+    });
+  } catch (error: any) {
+    console.error('Error GET /api/mi-instancia:', error);
+    return res.status(500).json({ error: 'Error cargando información de la instancia.' });
+  }
+});
+
+// ========================================================
+// CONSOLA SUPER ADMINISTRADOR: INSTANCIAS, CUOTAS Y SUSCRIPCIONES
+// ========================================================
+const buildInstanciasStats = async (): Promise<any[]> => {
+  const [instRes, usersRes, pruebasRes, alumnosRes, revMesRes, revTotalRes] = await Promise.all([
+    pool.query(`SELECT * FROM instancias ORDER BY es_default DESC, creado_en DESC`),
+    pool.query(`SELECT instancia_id::text AS id, COUNT(*)::int AS total FROM usuarios GROUP BY instancia_id`),
+    pool.query(`SELECT instancia_id::text AS id, COUNT(*)::int AS total FROM pruebas GROUP BY instancia_id`),
+    pool.query(`SELECT instancia_id::text AS id, COUNT(*)::int AS total FROM alumnos GROUP BY instancia_id`),
+    pool.query(
+      `SELECT instancia_id::text AS id, COALESCE(SUM(cantidad), 0)::int AS total
+       FROM uso_revisiones
+       WHERE registrado_en >= date_trunc('month', CURRENT_TIMESTAMP)
+       GROUP BY instancia_id`
+    ),
+    pool.query(
+      `SELECT instancia_id::text AS id, COALESCE(SUM(cantidad), 0)::int AS total
+       FROM uso_revisiones
+       GROUP BY instancia_id`
+    ),
+  ]);
+
+  const toMap = (rows: any[]) => new Map<string, number>(rows.map((r) => [String(r.id), Number(r.total ?? 0)]));
+  const usersMap = toMap(usersRes.rows);
+  const pruebasMap = toMap(pruebasRes.rows);
+  const alumnosMap = toMap(alumnosRes.rows);
+  const revMesMap = toMap(revMesRes.rows);
+  const revTotalMap = toMap(revTotalRes.rows);
+
+  return instRes.rows.map((row: any) => {
+    const pub = mapInstanciaPublica(row);
+    const id = String(row.id);
+    return {
+      ...pub,
+      max_usuarios: row.max_usuarios !== null && row.max_usuarios !== undefined ? Number(row.max_usuarios) : null,
+      max_revisiones_mes: row.max_revisiones_mes !== null && row.max_revisiones_mes !== undefined ? Number(row.max_revisiones_mes) : null,
+      contacto_nombre: row.contacto_nombre || null,
+      contacto_email: row.contacto_email || null,
+      notas_admin: row.notas_admin || null,
+      creado_en: row.creado_en,
+      actualizado_en: row.actualizado_en,
+      uso: {
+        usuarios: usersMap.get(id) ?? 0,
+        pruebas: pruebasMap.get(id) ?? 0,
+        alumnos: alumnosMap.get(id) ?? 0,
+        revisiones_mes: revMesMap.get(id) ?? 0,
+        revisiones_total: revTotalMap.get(id) ?? 0,
+      },
+    };
+  });
+};
+
+app.get('/api/superadmin/instancias', authenticateToken, requireSuperAdmin, async (_req, res) => {
+  try {
+    const lista = await buildInstanciasStats();
+    return res.json(lista);
+  } catch (error: any) {
+    console.error('Error GET /api/superadmin/instancias:', error);
+    return res.status(500).json({ error: 'Error cargando instancias.' });
+  }
+});
+
+app.get('/api/superadmin/resumen', authenticateToken, requireSuperAdmin, async (_req, res) => {
+  try {
+    const instancias = await buildInstanciasStats();
+    const serieMensualRes = await pool.query(
+      `SELECT TO_CHAR(date_trunc('month', registrado_en), 'YYYY-MM') AS mes,
+              COALESCE(SUM(cantidad), 0)::int AS total
+       FROM uso_revisiones
+       WHERE registrado_en >= date_trunc('month', CURRENT_TIMESTAMP) - INTERVAL '5 months'
+       GROUP BY date_trunc('month', registrado_en)
+       ORDER BY date_trunc('month', registrado_en) ASC`
+    );
+
+    const resumen = {
+      total_instancias: instancias.length,
+      instancias_activas: instancias.filter((i) => i.estado_suscripcion === 'activa' || i.estado_suscripcion === 'por_vencer').length,
+      instancias_por_vencer: instancias.filter((i) => i.estado_suscripcion === 'por_vencer').length,
+      instancias_vencidas: instancias.filter((i) => i.estado_suscripcion === 'vencida').length,
+      instancias_suspendidas: instancias.filter((i) => i.estado_suscripcion === 'suspendida').length,
+      instancias_superior: instancias.filter((i) => i.modalidad === 'superior').length,
+      instancias_escolar: instancias.filter((i) => i.modalidad === 'escolar').length,
+      total_usuarios: instancias.reduce((acc, i) => acc + i.uso.usuarios, 0),
+      total_pruebas: instancias.reduce((acc, i) => acc + i.uso.pruebas, 0),
+      total_revisiones_mes: instancias.reduce((acc, i) => acc + i.uso.revisiones_mes, 0),
+      total_revisiones_historico: instancias.reduce((acc, i) => acc + i.uso.revisiones_total, 0),
+      alertas: instancias
+        .filter((i) => i.en_alerta)
+        .map((i) => ({
+          id: i.id,
+          nombre: i.nombre,
+          slug: i.slug,
+          modalidad: i.modalidad,
+          estado_suscripcion: i.estado_suscripcion,
+          fecha_vencimiento: i.fecha_vencimiento,
+          dias_restantes: i.dias_restantes,
+          dias_alerta_vencimiento: i.dias_alerta_vencimiento,
+        })),
+      consumo_por_instancia: instancias.map((i) => ({
+        nombre: i.nombre_app || i.nombre,
+        institucion: i.nombre,
+        revisiones_mes: i.uso.revisiones_mes,
+        limite_mes: i.max_revisiones_mes,
+        usuarios: i.uso.usuarios,
+      })),
+      serie_mensual: serieMensualRes.rows,
+    };
+
+    return res.json(resumen);
+  } catch (error: any) {
+    console.error('Error GET /api/superadmin/resumen:', error);
+    return res.status(500).json({ error: 'Error calculando resumen global.' });
+  }
+});
+
+app.post('/api/superadmin/instancias', authenticateToken, requireSuperAdmin, async (req, res) => {
+  const {
+    nombre,
+    slug,
+    nombre_app,
+    subtitulo,
+    modalidad,
+    logo_url,
+    color_primario,
+    color_primario_hover,
+    color_secundario,
+    color_fondo,
+    plan_nombre,
+    suscripcion_activa,
+    fecha_inicio,
+    fecha_vencimiento,
+    dias_alerta_vencimiento,
+    max_usuarios,
+    max_revisiones_mes,
+    contacto_nombre,
+    contacto_email,
+    notas_admin,
+    admin_inicial,
+  } = req.body;
+
+  if (!nombre || !String(nombre).trim()) {
+    return res.status(400).json({ error: 'El nombre de la institución es obligatorio.' });
+  }
+
+  let safeLogo: string | null = null;
+  try {
+    safeLogo = validateLogoUrl(logo_url);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  const finalSlug = slugify(String(slug || nombre).trim());
+  const finalModalidad: ModalidadInstancia = modalidad === 'escolar' ? 'escolar' : 'superior';
+  const primary = isValidHexColor(color_primario) ? color_primario.toUpperCase() : '#1D4ED8';
+  const primaryHover = isValidHexColor(color_primario_hover) ? color_primario_hover.toUpperCase() : darkenHex(primary);
+  const secondary = isValidHexColor(color_secundario) ? color_secundario.toUpperCase() : '#1E293B';
+  const canvas = isValidHexColor(color_fondo) ? color_fondo.toUpperCase() : '#F4F6F9';
+  const maxUsersVal = max_usuarios === '' || max_usuarios === null || max_usuarios === undefined ? null : Math.max(1, Number.parseInt(String(max_usuarios), 10) || 1);
+  const maxRevVal = max_revisiones_mes === '' || max_revisiones_mes === null || max_revisiones_mes === undefined ? null : Math.max(1, Number.parseInt(String(max_revisiones_mes), 10) || 1);
+  const parsedAlerta = Number.parseInt(String(dias_alerta_vencimiento ?? 15), 10);
+  const diasAlerta = Math.max(0, Math.min(180, Number.isNaN(parsedAlerta) ? 15 : parsedAlerta));
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const dupSlug = await client.query(`SELECT 1 FROM instancias WHERE LOWER(slug) = LOWER($1) LIMIT 1`, [finalSlug]);
+    if (dupSlug.rows.length > 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: `Ya existe una instancia con el identificador "${finalSlug}".` });
+    }
+
+    if (admin_inicial?.email) {
+      const dupEmail = await client.query(`SELECT 1 FROM usuarios WHERE LOWER(email) = LOWER(TRIM($1)) LIMIT 1`, [admin_inicial.email]);
+      if (dupEmail.rows.length > 0) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'El correo del administrador inicial ya está registrado en otra cuenta.' });
+      }
+      if (!admin_inicial.password || String(admin_inicial.password).length < 6) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'La contraseña del administrador inicial debe tener al menos 6 caracteres.' });
+      }
+    }
+
+    const insertRes = await client.query(
+      `INSERT INTO instancias (
+         slug, nombre, nombre_app, subtitulo, modalidad, logo_url,
+         color_primario, color_primario_hover, color_secundario, color_fondo,
+         plan_nombre, suscripcion_activa, fecha_inicio, fecha_vencimiento,
+         dias_alerta_vencimiento, max_usuarios, max_revisiones_mes,
+         contacto_nombre, contacto_email, notas_admin, es_default
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,FALSE
+       ) RETURNING *`,
+      [
+        finalSlug,
+        String(nombre).trim(),
+        String(nombre_app || nombre).trim().slice(0, 100),
+        String(subtitulo || 'Evaluación y lectura automática.').trim().slice(0, 180),
+        finalModalidad,
+        safeLogo,
+        primary,
+        primaryHover,
+        secondary,
+        canvas,
+        String(plan_nombre || (finalModalidad === 'escolar' ? 'Colegio Base' : 'Educación Superior')).trim().slice(0, 80),
+        suscripcion_activa !== false,
+        fecha_inicio && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_inicio)) ? String(fecha_inicio) : new Date().toISOString().slice(0, 10),
+        fecha_vencimiento && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_vencimiento)) ? String(fecha_vencimiento) : null,
+        diasAlerta,
+        maxUsersVal,
+        maxRevVal,
+        contacto_nombre ? String(contacto_nombre).trim() : null,
+        contacto_email ? String(contacto_email).trim().toLowerCase() : null,
+        notas_admin ? String(notas_admin).trim() : null,
+      ]
+    );
+
+    const created = insertRes.rows[0];
+
+    if (admin_inicial?.email && admin_inicial?.password) {
+      const hash = await bcrypt.hash(String(admin_inicial.password), 10);
+      await client.query(
+        `INSERT INTO usuarios (nombre_completo, email, password_hash, rol, instancia_id, es_super_admin)
+         VALUES ($1, $2, $3, 'admin', $4::uuid, FALSE)`,
+        [
+          String(admin_inicial.nombre || `Administrador ${String(nombre).trim()}`).trim(),
+          String(admin_inicial.email).trim().toLowerCase(),
+          hash,
+          created.id,
+        ]
+      );
+    }
+
+    await client.query('COMMIT');
+    const lista = await buildInstanciasStats();
+    const enriched = lista.find((i) => i.id === String(created.id)) || mapInstanciaPublica(created);
+    return res.status(201).json(enriched);
+  } catch (error: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('Error POST /api/superadmin/instancias:', error);
+    return res.status(500).json({ error: error.message || 'Error al crear instancia.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.put('/api/superadmin/instancias/:id', authenticateToken, requireSuperAdmin, async (req, res) => {
+  const { id } = req.params;
+  if (!isUuidString(id)) {
+    return res.status(400).json({ error: 'ID de instancia inválido.' });
+  }
+
+  const {
+    nombre,
+    slug,
+    nombre_app,
+    subtitulo,
+    modalidad,
+    logo_url,
+    color_primario,
+    color_primario_hover,
+    color_secundario,
+    color_fondo,
+    plan_nombre,
+    suscripcion_activa,
+    fecha_inicio,
+    fecha_vencimiento,
+    dias_alerta_vencimiento,
+    max_usuarios,
+    max_revisiones_mes,
+    contacto_nombre,
+    contacto_email,
+    notas_admin,
+  } = req.body;
+
+  if (!nombre || !String(nombre).trim()) {
+    return res.status(400).json({ error: 'El nombre de la institución es obligatorio.' });
+  }
+
+  let safeLogo: string | null = null;
+  try {
+    safeLogo = validateLogoUrl(logo_url);
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message });
+  }
+
+  const finalSlug = slugify(String(slug || nombre).trim());
+  const finalModalidad: ModalidadInstancia = modalidad === 'escolar' ? 'escolar' : 'superior';
+  const primary = isValidHexColor(color_primario) ? color_primario.toUpperCase() : '#DA291C';
+  const primaryHover = isValidHexColor(color_primario_hover) ? color_primario_hover.toUpperCase() : darkenHex(primary);
+  const secondary = isValidHexColor(color_secundario) ? color_secundario.toUpperCase() : '#3D3935';
+  const canvas = isValidHexColor(color_fondo) ? color_fondo.toUpperCase() : '#F3F3F3';
+  const maxUsersVal = max_usuarios === '' || max_usuarios === null || max_usuarios === undefined ? null : Math.max(1, Number.parseInt(String(max_usuarios), 10) || 1);
+  const maxRevVal = max_revisiones_mes === '' || max_revisiones_mes === null || max_revisiones_mes === undefined ? null : Math.max(1, Number.parseInt(String(max_revisiones_mes), 10) || 1);
+  const parsedAlertaPut = Number.parseInt(String(dias_alerta_vencimiento ?? 15), 10);
+  const diasAlerta = Math.max(0, Math.min(180, Number.isNaN(parsedAlertaPut) ? 15 : parsedAlertaPut));
+
+  try {
+    const dupSlug = await pool.query(`SELECT 1 FROM instancias WHERE LOWER(slug) = LOWER($1) AND id <> $2::uuid LIMIT 1`, [finalSlug, id]);
+    if (dupSlug.rows.length > 0) {
+      return res.status(409).json({ error: `El identificador "${finalSlug}" ya pertenece a otra instancia.` });
+    }
+
+    const updateRes = await pool.query(
+      `UPDATE instancias
+       SET slug = $1,
+           nombre = $2,
+           nombre_app = $3,
+           subtitulo = $4,
+           modalidad = $5,
+           logo_url = $6,
+           color_primario = $7,
+           color_primario_hover = $8,
+           color_secundario = $9,
+           color_fondo = $10,
+           plan_nombre = $11,
+           suscripcion_activa = $12,
+           fecha_inicio = $13,
+           fecha_vencimiento = $14,
+           dias_alerta_vencimiento = $15,
+           max_usuarios = $16,
+           max_revisiones_mes = $17,
+           contacto_nombre = $18,
+           contacto_email = $19,
+           notas_admin = $20,
+           actualizado_en = CURRENT_TIMESTAMP
+       WHERE id = $21::uuid
+       RETURNING *`,
+      [
+        finalSlug,
+        String(nombre).trim(),
+        String(nombre_app || nombre).trim().slice(0, 100),
+        String(subtitulo || 'Evaluación y lectura automática.').trim().slice(0, 180),
+        finalModalidad,
+        safeLogo,
+        primary,
+        primaryHover,
+        secondary,
+        canvas,
+        String(plan_nombre || 'Institucional').trim().slice(0, 80),
+        suscripcion_activa !== false,
+        fecha_inicio && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_inicio)) ? String(fecha_inicio) : null,
+        fecha_vencimiento && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_vencimiento)) ? String(fecha_vencimiento) : null,
+        diasAlerta,
+        maxUsersVal,
+        maxRevVal,
+        contacto_nombre ? String(contacto_nombre).trim() : null,
+        contacto_email ? String(contacto_email).trim().toLowerCase() : null,
+        notas_admin ? String(notas_admin).trim() : null,
+        id,
+      ]
+    );
+
+    if (updateRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Instancia no encontrada.' });
+    }
+    const lista = await buildInstanciasStats();
+    const enriched = lista.find((i) => i.id === id) || mapInstanciaPublica(updateRes.rows[0]);
+    return res.json(enriched);
+  } catch (error: any) {
+    console.error('Error PUT /api/superadmin/instancias/:id:', error);
+    return res.status(500).json({ error: error.message || 'Error al actualizar instancia.' });
+  }
+});
+
+app.patch('/api/superadmin/instancias/:id/suscripcion', authenticateToken, requireSuperAdmin, async (req, res) => {
+  const { id } = req.params;
+  if (!isUuidString(id)) {
+    return res.status(400).json({ error: 'ID de instancia inválido.' });
+  }
+  const { suscripcion_activa, extender_dias, fecha_vencimiento, dias_alerta_vencimiento } = req.body;
+
+  try {
+    const existing = await getInstanciaRowById(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Instancia no encontrada.' });
+    }
+
+    let nuevaFechaVenc: string | null = formatDateOnly(existing.fecha_vencimiento);
+    if (fecha_vencimiento !== undefined) {
+      nuevaFechaVenc = fecha_vencimiento && /^\d{4}-\d{2}-\d{2}$/.test(String(fecha_vencimiento)) ? String(fecha_vencimiento) : null;
+    } else if (extender_dias && Number.isFinite(Number(extender_dias)) && Number(extender_dias) > 0) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      let base = today;
+      if (nuevaFechaVenc) {
+        const [y, m, d] = nuevaFechaVenc.split('-').map(Number);
+        const expDate = new Date(y, m - 1, d);
+        expDate.setHours(0, 0, 0, 0);
+        if (expDate.getTime() > today.getTime()) base = expDate;
+      }
+      base.setDate(base.getDate() + Math.round(Number(extender_dias)));
+      nuevaFechaVenc = base.toISOString().slice(0, 10);
+    }
+
+    const nuevoActiva = suscripcion_activa !== undefined ? Boolean(suscripcion_activa) : Boolean(existing.suscripcion_activa);
+    const parsedAlertaPatch = dias_alerta_vencimiento !== undefined ? Number.parseInt(String(dias_alerta_vencimiento), 10) : NaN;
+    const nuevoAlerta =
+      dias_alerta_vencimiento !== undefined && !Number.isNaN(parsedAlertaPatch)
+        ? Math.max(0, Math.min(180, parsedAlertaPatch))
+        : Number(existing.dias_alerta_vencimiento ?? 15);
+
+    await pool.query(
+      `UPDATE instancias
+       SET suscripcion_activa = $1,
+           fecha_vencimiento = $2,
+           dias_alerta_vencimiento = $3,
+           actualizado_en = CURRENT_TIMESTAMP
+       WHERE id = $4::uuid`,
+      [nuevoActiva, nuevaFechaVenc, nuevoAlerta, id]
+    );
+
+    const lista = await buildInstanciasStats();
+    const enriched = lista.find((i) => i.id === id);
+    return res.json(enriched);
+  } catch (error: any) {
+    console.error('Error PATCH /api/superadmin/instancias/:id/suscripcion:', error);
+    return res.status(500).json({ error: 'Error actualizando suscripción.' });
+  }
+});
+
+app.delete('/api/superadmin/instancias/:id', authenticateToken, requireSuperAdmin, async (req, res) => {
+  const { id } = req.params;
+  if (!isUuidString(id)) {
+    return res.status(400).json({ error: 'ID de instancia inválido.' });
+  }
+  try {
+    const existing = await getInstanciaRowById(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Instancia no encontrada.' });
+    }
+    if (existing.es_default) {
+      return res.status(400).json({ error: 'No se puede eliminar la instancia matriz por defecto.' });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`DELETE FROM resultados WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM pruebas WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM docente_asignatura WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM alumnos WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM cursos WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM asignaturas WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM carreras WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM facultades WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM campus WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM sedes WHERE instancia_id = $1::uuid`, [id]);
+      await client.query(`DELETE FROM usuarios WHERE instancia_id = $1::uuid AND COALESCE(es_super_admin, FALSE) = FALSE`, [id]);
+      await client.query(`DELETE FROM instancias WHERE id = $1::uuid`, [id]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return res.json({ success: true, id });
+  } catch (error: any) {
+    console.error('Error DELETE /api/superadmin/instancias/:id:', error);
+    return res.status(500).json({ error: error.message || 'Error al eliminar instancia.' });
+  }
 });
 
 app.post('/api/auth/change-password', authenticateToken, async (req: AuthRequest, res) => {
@@ -559,24 +1600,34 @@ app.post('/api/auth/change-password', authenticateToken, async (req: AuthRequest
 app.get('/api/usuarios', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const user = req.user!;
-    let whereSql = '1=1';
+    const instId = getEffectiveInstanciaId(user);
     const params: any[] = [];
+    const conditions: string[] = [];
 
-    if (user.rol === 'decano') {
-      if (!user.facultad_id) return res.json([]);
-      whereSql = `(u.facultad_id = $1::uuid OR c.facultad_id = $1::uuid)`;
-      params.push(user.facultad_id);
-    } else if (user.rol === 'jefe_carrera' || user.rol === 'director') {
-      if (!user.carrera_id) return res.json([]);
-      whereSql = `u.carrera_id = $1::uuid`;
-      params.push(user.carrera_id);
-    } else if (user.rol === 'docente') {
-      whereSql = `u.id = $1::uuid`;
-      params.push(user.id);
+    if (instId && isUuidString(instId)) {
+      params.push(instId);
+      conditions.push(`u.instancia_id = $${params.length}::uuid`);
     }
+
+    if (user.rol === 'decano' && !user.es_super_admin) {
+      if (!user.facultad_id) return res.json([]);
+      params.push(user.facultad_id);
+      conditions.push(`(u.facultad_id = $${params.length}::uuid OR c.facultad_id = $${params.length}::uuid)`);
+    } else if ((user.rol === 'jefe_carrera' || user.rol === 'director') && !user.es_super_admin) {
+      if (!user.carrera_id) return res.json([]);
+      params.push(user.carrera_id);
+      conditions.push(`u.carrera_id = $${params.length}::uuid`);
+    } else if (user.rol === 'docente' && !user.es_super_admin) {
+      params.push(user.id);
+      conditions.push(`u.id = $${params.length}::uuid`);
+    }
+
+    const whereSql = conditions.length > 0 ? conditions.join(' AND ') : '1=1';
 
     const result = await pool.query(
       `SELECT u.id::text AS id, u.rut, u.nombre_completo, u.email, u.rol::text AS rol,
+              COALESCE(u.es_super_admin, FALSE) AS es_super_admin,
+              u.instancia_id::text AS instancia_id,
               u.facultad_id::text AS facultad_id, u.carrera_id::text AS carrera_id,
               u.creado_en,
               COALESCE(f.nombre, fc.nombre) AS facultad_nombre,
@@ -606,8 +1657,14 @@ app.post('/api/usuarios', authenticateToken, requireRoles('admin'), async (req: 
     return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
   }
   const rolVal = VALID_ROLES.includes(rol) ? rol : 'docente';
+  const instId = getEffectiveInstanciaId(req.user!);
 
   try {
+    const quota = await checkUserQuota(instId);
+    if (!quota.ok) {
+      return res.status(403).json({ code: 'QUOTA_EXCEEDED', error: quota.message });
+    }
+
     const emailTrimmed = String(email).trim().toLowerCase();
     const dup = await pool.query('SELECT 1 FROM usuarios WHERE LOWER(email) = $1 LIMIT 1', [emailTrimmed]);
     if (dup.rows.length > 0) {
@@ -626,9 +1683,9 @@ app.post('/api/usuarios', authenticateToken, requireRoles('admin'), async (req: 
 
     const passwordHash = await bcrypt.hash(String(password), 10);
     const insertRes = await pool.query(
-      `INSERT INTO usuarios (rut, nombre_completo, email, password_hash, rol, facultad_id, carrera_id)
-       VALUES ($1, $2, $3, $4, $5::user_role, $6::uuid, $7::uuid)
-       RETURNING id::text AS id, rut, nombre_completo, email, rol::text AS rol, facultad_id::text AS facultad_id, carrera_id::text AS carrera_id, creado_en`,
+      `INSERT INTO usuarios (rut, nombre_completo, email, password_hash, rol, facultad_id, carrera_id, instancia_id, es_super_admin)
+       VALUES ($1, $2, $3, $4, $5::user_role, $6::uuid, $7::uuid, $8::uuid, FALSE)
+       RETURNING id::text AS id, rut, nombre_completo, email, rol::text AS rol, facultad_id::text AS facultad_id, carrera_id::text AS carrera_id, instancia_id::text AS instancia_id, creado_en`,
       [
         rut ? String(rut).trim() : null,
         String(nombre_completo).trim(),
@@ -637,6 +1694,7 @@ app.post('/api/usuarios', authenticateToken, requireRoles('admin'), async (req: 
         rolVal,
         facId,
         carId,
+        instId,
       ]
     );
 
@@ -661,7 +1719,17 @@ app.put('/api/usuarios/:id', authenticateToken, requireRoles('admin'), async (re
   }
   const rolVal = VALID_ROLES.includes(rol) ? rol : 'docente';
 
+  const instId = getEffectiveInstanciaId(req.user!);
+
   try {
+    const targetRes = await pool.query('SELECT id, instancia_id::text AS instancia_id, COALESCE(es_super_admin, FALSE) AS es_super_admin FROM usuarios WHERE id = $1::uuid LIMIT 1', [id]);
+    if (targetRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+    if (!req.user!.es_super_admin && instId && String(targetRes.rows[0].instancia_id) !== String(instId)) {
+      return res.status(403).json({ error: 'No tienes permiso para modificar usuarios de otra instancia.' });
+    }
+
     const emailTrimmed = String(email).trim().toLowerCase();
     const dup = await pool.query(
       'SELECT 1 FROM usuarios WHERE LOWER(email) = $1 AND id <> $2::uuid LIMIT 1',
@@ -672,9 +1740,9 @@ app.put('/api/usuarios/:id', authenticateToken, requireRoles('admin'), async (re
     }
 
     if (req.user!.id === id && rolVal !== 'admin') {
-      const adminsRes = await pool.query(`SELECT COUNT(*)::int AS total FROM usuarios WHERE rol = 'admin'`);
+      const adminsRes = await pool.query(`SELECT COUNT(*)::int AS total FROM usuarios WHERE rol = 'admin' AND instancia_id = $1::uuid`, [instId]);
       if ((adminsRes.rows[0]?.total ?? 0) <= 1) {
-        return res.status(400).json({ error: 'No puedes quitar el rol administrador al único administrador del sistema.' });
+        return res.status(400).json({ error: 'No puedes quitar el rol administrador al único administrador de la instancia.' });
       }
     }
 
@@ -753,7 +1821,20 @@ app.delete('/api/usuarios/:id', authenticateToken, requireRoles('admin'), async 
     return res.status(400).json({ error: 'No puedes eliminar tu propio usuario mientras tienes la sesión activa.' });
   }
 
+  const instId = getEffectiveInstanciaId(req.user!);
+
   try {
+    const targetRes = await pool.query('SELECT id, instancia_id::text AS instancia_id, COALESCE(es_super_admin, FALSE) AS es_super_admin FROM usuarios WHERE id = $1::uuid LIMIT 1', [id]);
+    if (targetRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' });
+    }
+    if (targetRes.rows[0].es_super_admin && !req.user!.es_super_admin) {
+      return res.status(403).json({ error: 'No puedes eliminar una cuenta de Super Administrador.' });
+    }
+    if (!req.user!.es_super_admin && instId && String(targetRes.rows[0].instancia_id) !== String(instId)) {
+      return res.status(403).json({ error: 'No tienes permiso para eliminar usuarios de otra instancia.' });
+    }
+
     await pool.query('UPDATE pruebas SET docente_id = NULL WHERE docente_id = $1::uuid', [id]).catch(() => {});
     await pool.query('UPDATE cursos SET docente_id = NULL WHERE docente_id = $1::uuid', [id]).catch(() => {});
     await pool.query('UPDATE docente_asignatura SET docente_id = NULL WHERE docente_id = $1::uuid', [id]).catch(() => {});
@@ -783,23 +1864,24 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
   } = req.body;
 
   const currentUser = req.user!;
+  const instId = getEffectiveInstanciaId(currentUser);
   const parsedPreguntas = Number.parseInt(String(cantidad_preguntas ?? ''), 10);
   const numPreguntas = Number.isFinite(parsedPreguntas) && parsedPreguntas > 0 ? Math.min(255, parsedPreguntas) : 30;
   const parsedAlternativas = Number.parseInt(String(cantidad_alternativas ?? ''), 10);
-  const numAlternativas = parsedAlternativas === 4 || parsedAlternativas === 5 ? parsedAlternativas : 5;
+  const numAlternativas = parsedAlternativas === 4 || parsedAlternativas === 5 ? parsedAlternativas : 4;
   const parsedFormas = Number.parseInt(String(cantidad_formas ?? ''), 10);
   const numFormas = Number.isFinite(parsedFormas) && parsedFormas >= 1 && parsedFormas <= 4 ? parsedFormas : 1;
 
   let targetDocenteId: string | null = currentUser.id;
   let targetDocenteNombre = currentUser.nombre;
 
-  if (currentUser.rol === 'admin' && docente_id && isUuidString(String(docente_id))) {
+  if ((currentUser.rol === 'admin' || currentUser.es_super_admin) && docente_id && isUuidString(String(docente_id))) {
     const docUser = await cargarUsuarioPorId(String(docente_id));
     if (docUser) {
       targetDocenteId = docUser.id;
       targetDocenteNombre = docUser.nombre;
     }
-  } else if (currentUser.rol === 'admin' && nombre_docente) {
+  } else if ((currentUser.rol === 'admin' || currentUser.es_super_admin) && nombre_docente) {
     targetDocenteNombre = String(nombre_docente).trim();
   }
 
@@ -809,14 +1891,16 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
   if (isDbConfigured) {
     try {
       if (resolvedAsigId) {
-        const asigRow = await pool.query('SELECT id::text AS id, nombre FROM asignaturas WHERE id = $1::uuid LIMIT 1', [resolvedAsigId]);
+        const asigRow = await pool.query('SELECT id::text AS id, nombre FROM asignaturas WHERE id = $1::uuid AND instancia_id = $2::uuid LIMIT 1', [resolvedAsigId, instId]);
         if (asigRow.rows.length > 0) {
           resolvedAsigNombre = asigRow.rows[0].nombre;
+        } else {
+          resolvedAsigId = null;
         }
       } else if (resolvedAsigNombre) {
         const asigByName = await pool.query(
-          'SELECT id::text AS id, nombre FROM asignaturas WHERE LOWER(TRIM(nombre)) = LOWER(TRIM($1)) LIMIT 1',
-          [resolvedAsigNombre]
+          'SELECT id::text AS id, nombre FROM asignaturas WHERE LOWER(TRIM(nombre)) = LOWER(TRIM($1)) AND instancia_id = $2::uuid LIMIT 1',
+          [resolvedAsigNombre, instId]
         );
         if (asigByName.rows.length > 0) {
           resolvedAsigId = asigByName.rows[0].id;
@@ -831,6 +1915,7 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
   const mockId = `PRU-${Date.now()}`;
   memoriaPruebas[mockId] = {
     id: mockId,
+    instancia_id: instId,
     docente_id: targetDocenteId,
     nombre_docente: targetDocenteNombre,
     asignatura_id: resolvedAsigId,
@@ -849,12 +1934,13 @@ app.post('/api/pruebas', authenticateToken, async (req: AuthRequest, res) => {
     try {
       const query = `
         INSERT INTO pruebas (
-          docente_id, nombre_docente, asignatura_id, asignatura_nombre, nombre,
+          instancia_id, docente_id, nombre_docente, asignatura_id, asignatura_nombre, nombre,
           cantidad_preguntas, cantidad_alternativas, cantidad_formas, pauta_respuestas
-        ) VALUES ($1::uuid, $2, $3::uuid, $4, $5, $6, $7, $8, $9) RETURNING *;
+        ) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7, $8, $9, $10) RETURNING *;
       `;
 
       const values = [
+        instId,
         isUuidString(targetDocenteId) ? targetDocenteId : null,
         targetDocenteNombre,
         resolvedAsigId,
@@ -1154,16 +2240,15 @@ const memoriaAcademica: AcademicData = cargarAcademicMemoria();
 const activePool = isDbConfigured ? (pool?.isRealPool ? pool.getRealPool() : pool) : null;
 
 // 1. RUTAS PARA SEDES
-app.get('/api/sedes', authenticateToken, async (_req, res) => {
+app.get('/api/sedes', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query('SELECT id, nombre, COALESCE(ciudad, \'\') as ciudad FROM sedes ORDER BY id ASC');
-        return res.status(200).json(rows);
-      } catch {
-        const { rows } = await activePool.query('SELECT * FROM sedes ORDER BY id ASC');
-        return res.status(200).json(rows);
-      }
+      const { rows } = await activePool.query(
+        `SELECT id, nombre, COALESCE(ciudad, '') as ciudad FROM sedes WHERE instancia_id = $1::uuid ORDER BY id ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     return res.status(200).json(actual.sedes);
@@ -1173,12 +2258,13 @@ app.get('/api/sedes', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/sedes', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/sedes', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   const { nombre, ciudad } = req.body;
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     const result = await pool.query(
-      'INSERT INTO sedes (nombre, ciudad) VALUES ($1, $2) RETURNING *',
-      [nombre, ciudad]
+      'INSERT INTO sedes (nombre, ciudad, instancia_id) VALUES ($1, $2, $3::uuid) RETURNING *',
+      [nombre, ciudad, instId]
     );
     res.status(201).json(result.rows[0]);
   } catch (error: any) {
@@ -1188,21 +2274,19 @@ app.post('/api/sedes', authenticateToken, requireRoles('admin'), async (req, res
 });
 
 // 2. RUTAS PARA CAMPUS
-app.get('/api/campus', authenticateToken, async (_req, res) => {
+app.get('/api/campus', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query(`
-          SELECT c.*, s.nombre AS sede_nombre 
-          FROM campus c 
-          LEFT JOIN sedes s ON c.sede_id = s.id 
-          ORDER BY c.id ASC
-        `);
-        return res.status(200).json(rows);
-      } catch {
-        const { rows } = await activePool.query('SELECT * FROM campus ORDER BY id ASC');
-        return res.status(200).json(rows);
-      }
+      const { rows } = await activePool.query(
+        `SELECT c.*, s.nombre AS sede_nombre
+         FROM campus c
+         LEFT JOIN sedes s ON c.sede_id = s.id
+         WHERE c.instancia_id = $1::uuid
+         ORDER BY c.id ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     const sedeMap = new Map(actual.sedes.map((s: any) => [String(s.id), s.nombre]));
@@ -1222,9 +2306,10 @@ app.get('/api/campus', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/campus', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/campus', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   try {
     const { nombre, sede_id, direccion } = req.body;
+    const instId = getEffectiveInstanciaId(req.user!);
     if (!nombre) {
       return res.status(400).json({ error: 'El campo nombre es requerido' });
     }
@@ -1233,8 +2318,8 @@ app.post('/api/campus', authenticateToken, requireRoles('admin'), async (req, re
 
     if (activePool) {
       const { rows } = await activePool.query(
-        'INSERT INTO campus (nombre, sede_id, direccion) VALUES ($1, $2, $3) RETURNING *',
-        [String(nombre).trim(), parsedSedeId, direccion ? String(direccion).trim() : null]
+        'INSERT INTO campus (nombre, sede_id, direccion, instancia_id) VALUES ($1, $2, $3, $4::uuid) RETURNING *',
+        [String(nombre).trim(), parsedSedeId, direccion ? String(direccion).trim() : null, instId]
       );
       return res.status(201).json(rows[0]);
     }
@@ -1253,22 +2338,20 @@ app.post('/api/campus', authenticateToken, requireRoles('admin'), async (req, re
   }
 });
 
-// 3. RUTAS PARA FACULTADES
-app.get('/api/facultades', authenticateToken, async (_req, res) => {
+// 3. RUTAS PARA FACULTADES / NIVELES
+app.get('/api/facultades', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query(`
-          SELECT f.*, c.nombre AS campus_nombre 
-          FROM facultades f 
-          LEFT JOIN campus c ON f.campus_id = c.id 
-          ORDER BY f.id ASC
-        `);
-        return res.status(200).json(rows);
-      } catch {
-        const { rows } = await activePool.query('SELECT * FROM facultades ORDER BY id ASC');
-        return res.status(200).json(rows);
-      }
+      const { rows } = await activePool.query(
+        `SELECT f.*, c.nombre AS campus_nombre
+         FROM facultades f
+         LEFT JOIN campus c ON f.campus_id = c.id
+         WHERE f.instancia_id = $1::uuid
+         ORDER BY f.id ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     const campusMap = new Map(actual.campus.map((c: any) => [String(c.id), c.nombre]));
@@ -1288,9 +2371,10 @@ app.get('/api/facultades', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/facultades', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/facultades', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   try {
     const { nombre, campus_id } = req.body;
+    const instId = getEffectiveInstanciaId(req.user!);
     if (!nombre) {
       return res.status(400).json({ error: 'El campo nombre es requerido' });
     }
@@ -1299,8 +2383,8 @@ app.post('/api/facultades', authenticateToken, requireRoles('admin'), async (req
 
     if (activePool) {
       const { rows } = await activePool.query(
-        'INSERT INTO facultades (nombre, campus_id) VALUES ($1, $2) RETURNING *',
-        [String(nombre).trim(), parsedCampusId]
+        'INSERT INTO facultades (nombre, campus_id, instancia_id) VALUES ($1, $2, $3::uuid) RETURNING *',
+        [String(nombre).trim(), parsedCampusId, instId]
       );
       return res.status(201).json(rows[0]);
     }
@@ -1319,22 +2403,20 @@ app.post('/api/facultades', authenticateToken, requireRoles('admin'), async (req
   }
 });
 
-// 4. RUTAS PARA CARRERAS
-app.get('/api/carreras', authenticateToken, async (_req, res) => {
+// 4. RUTAS PARA CARRERAS / CURSOS
+app.get('/api/carreras', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query(`
-          SELECT ca.*, f.nombre AS facultad_nombre 
-          FROM carreras ca 
-          LEFT JOIN facultades f ON ca.facultad_id = f.id 
-          ORDER BY ca.id ASC
-        `);
-        return res.status(200).json(rows);
-      } catch {
-        const { rows } = await activePool.query('SELECT * FROM carreras ORDER BY id ASC');
-        return res.status(200).json(rows);
-      }
+      const { rows } = await activePool.query(
+        `SELECT ca.*, f.nombre AS facultad_nombre
+         FROM carreras ca
+         LEFT JOIN facultades f ON ca.facultad_id = f.id
+         WHERE ca.instancia_id = $1::uuid
+         ORDER BY ca.id ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     const facultadMap = new Map(actual.facultades.map((f: any) => [String(f.id), f.nombre]));
@@ -1354,9 +2436,10 @@ app.get('/api/carreras', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/carreras', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/carreras', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   try {
     const { nombre, facultad_id, codigo } = req.body;
+    const instId = getEffectiveInstanciaId(req.user!);
     if (!nombre) {
       return res.status(400).json({ error: 'El campo nombre es requerido' });
     }
@@ -1365,8 +2448,8 @@ app.post('/api/carreras', authenticateToken, requireRoles('admin'), async (req, 
 
     if (activePool) {
       const { rows } = await activePool.query(
-        'INSERT INTO carreras (nombre, facultad_id, codigo) VALUES ($1, $2, $3) RETURNING *',
-        [String(nombre).trim(), parsedFacultadId, codigo ? String(codigo).trim() : null]
+        'INSERT INTO carreras (nombre, facultad_id, codigo, instancia_id) VALUES ($1, $2, $3, $4::uuid) RETURNING *',
+        [String(nombre).trim(), parsedFacultadId, codigo ? String(codigo).trim() : null, instId]
       );
       return res.status(201).json(rows[0]);
     }
@@ -1386,21 +2469,19 @@ app.post('/api/carreras', authenticateToken, requireRoles('admin'), async (req, 
 });
 
 // 5. RUTAS PARA ASIGNATURAS
-app.get('/api/asignaturas', authenticateToken, async (_req, res) => {
+app.get('/api/asignaturas', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query(`
-          SELECT a.*, ca.nombre AS carrera_nombre, ca.facultad_id AS facultad_id
-          FROM asignaturas a 
-          LEFT JOIN carreras ca ON a.carrera_id = ca.id 
-          ORDER BY a.nombre ASC
-        `);
-        return res.status(200).json(rows);
-      } catch {
-        const { rows } = await activePool.query('SELECT * FROM asignaturas ORDER BY id ASC');
-        return res.status(200).json(rows);
-      }
+      const { rows } = await activePool.query(
+        `SELECT a.*, ca.nombre AS carrera_nombre, ca.facultad_id AS facultad_id
+         FROM asignaturas a
+         LEFT JOIN carreras ca ON a.carrera_id = ca.id
+         WHERE a.instancia_id = $1::uuid
+         ORDER BY a.nombre ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     const carreraMap = new Map(actual.carreras.map((c: any) => [String(c.id), c.nombre]));
@@ -1420,9 +2501,10 @@ app.get('/api/asignaturas', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/asignaturas', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/asignaturas', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   try {
     const { nombre, carrera_id, codigo, semestre } = req.body;
+    const instId = getEffectiveInstanciaId(req.user!);
     if (!nombre) {
       return res.status(400).json({ error: 'El campo nombre es requerido' });
     }
@@ -1431,8 +2513,8 @@ app.post('/api/asignaturas', authenticateToken, requireRoles('admin'), async (re
 
     if (activePool) {
       const { rows } = await activePool.query(
-        'INSERT INTO asignaturas (nombre, carrera_id, codigo, semestre) VALUES ($1, $2, $3, $4) RETURNING *',
-        [String(nombre).trim(), parsedCarreraId, codigo ? String(codigo).trim() : null, Number(semestre) || 1]
+        'INSERT INTO asignaturas (nombre, carrera_id, codigo, semestre, instancia_id) VALUES ($1, $2, $3, $4, $5::uuid) RETURNING *',
+        [String(nombre).trim(), parsedCarreraId, codigo ? String(codigo).trim() : null, Number(semestre) || 1, instId]
       );
       return res.status(201).json(rows[0]);
     }
@@ -1452,26 +2534,19 @@ app.post('/api/asignaturas', authenticateToken, requireRoles('admin'), async (re
 });
 
 // 6. RUTAS PARA DOCENTE_ASIGNATURA
-app.get('/api/docente_asignatura', authenticateToken, async (_req, res) => {
+app.get('/api/docente_asignatura', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     if (activePool) {
-      try {
-        const { rows } = await activePool.query(`
-          SELECT da.*, a.nombre AS asignatura_nombre 
-          FROM docente_asignatura da 
-          LEFT JOIN asignaturas a ON da.asignatura_id = a.id 
-          ORDER BY da.id ASC
-        `);
-        return res.status(200).json(rows);
-      } catch (poolErr: any) {
-        console.warn('Aviso GET /api/docente_asignatura con JOIN:', poolErr?.message || poolErr);
-        try {
-          const { rows } = await activePool.query('SELECT * FROM docente_asignatura');
-          return res.status(200).json(rows);
-        } catch (subErr: any) {
-          console.warn('Aviso fallback direct query docente_asignatura:', subErr?.message || subErr);
-        }
-      }
+      const { rows } = await activePool.query(
+        `SELECT da.*, a.nombre AS asignatura_nombre
+         FROM docente_asignatura da
+         LEFT JOIN asignaturas a ON da.asignatura_id = a.id
+         WHERE da.instancia_id = $1::uuid
+         ORDER BY da.id ASC`,
+        [instId]
+      );
+      return res.status(200).json(rows);
     }
     const actual = cargarAcademicMemoria();
     const asigMap = new Map((actual.asignaturas || []).map((a: any) => [String(a.id), a.nombre]));
@@ -1491,9 +2566,10 @@ app.get('/api/docente_asignatura', authenticateToken, async (_req, res) => {
   }
 });
 
-app.post('/api/docente_asignatura', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.post('/api/docente_asignatura', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   try {
     const { docente_nombre, docente_id, asignatura_id, seccion } = req.body;
+    const instId = getEffectiveInstanciaId(req.user!);
     if ((!docente_nombre && !docente_id) || !asignatura_id) {
       return res.status(400).json({ error: 'docente y asignatura_id son requeridos' });
     }
@@ -1503,14 +2579,14 @@ app.post('/api/docente_asignatura', authenticateToken, requireRoles('admin'), as
     let docNombreVal = docente_nombre ? String(docente_nombre).trim() : '';
 
     if (activePool && docIdVal && !docNombreVal) {
-      const uRes = await activePool.query('SELECT nombre_completo FROM usuarios WHERE id = $1::uuid LIMIT 1', [docIdVal]);
+      const uRes = await activePool.query('SELECT nombre_completo FROM usuarios WHERE id = $1::uuid AND instancia_id = $2::uuid LIMIT 1', [docIdVal, instId]);
       docNombreVal = uRes.rows[0]?.nombre_completo || '';
     }
 
     if (activePool) {
       const { rows } = await activePool.query(
-        'INSERT INTO docente_asignatura (docente_id, docente_nombre, asignatura_id, seccion) VALUES ($1::uuid, $2, $3, $4) RETURNING *',
-        [docIdVal, docNombreVal, asigIdVal, seccion ? String(seccion).trim() : 'Sección 1']
+        'INSERT INTO docente_asignatura (docente_id, docente_nombre, asignatura_id, seccion, instancia_id) VALUES ($1::uuid, $2, $3, $4, $5::uuid) RETURNING *',
+        [docIdVal, docNombreVal, asigIdVal, seccion ? String(seccion).trim() : 'Sección 1', instId]
       );
       return res.status(201).json(rows[0]);
     }
@@ -1541,9 +2617,10 @@ app.post('/api/docente_asignatura', authenticateToken, requireRoles('admin'), as
 const ALLOWED_ACADEMIC_TABLES = ['sedes', 'campus', 'facultades', 'carreras', 'asignaturas', 'docente_asignatura'] as const;
 
 // ELIMINAR: DELETE /api/:tabla/:id
-app.delete('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.delete('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   const { tabla, id } = req.params;
   const tablaNormalized = String(tabla).toLowerCase().trim();
+  const instId = getEffectiveInstanciaId(req.user!);
 
   if (!ALLOWED_ACADEMIC_TABLES.includes(tablaNormalized as any)) {
     return res.status(400).json({ error: `Tabla no válida para eliminación: ${tabla}` });
@@ -1551,7 +2628,10 @@ app.delete('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (r
 
   try {
     if (activePool) {
-      const result = await activePool.query(`DELETE FROM ${tablaNormalized} WHERE id = $1 RETURNING *`, [id]);
+      const result = await activePool.query(
+        `DELETE FROM ${tablaNormalized} WHERE id = $1 AND instancia_id = $2::uuid RETURNING *`,
+        [id, instId]
+      );
       if (result.rows.length === 0) {
         return res.status(200).json({ success: true, message: 'Registro no encontrado o ya eliminado', id });
       }
@@ -1579,9 +2659,10 @@ app.delete('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (r
 });
 
 // ACTUALIZAR: PUT /api/:tabla/:id
-app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req, res) => {
+app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req: AuthRequest, res) => {
   const { tabla, id } = req.params;
   const tablaNormalized = String(tabla).toLowerCase().trim();
+  const instId = getEffectiveInstanciaId(req.user!);
 
   if (!ALLOWED_ACADEMIC_TABLES.includes(tablaNormalized as any)) {
     return res.status(400).json({ error: `Tabla no válida para actualización: ${tabla}` });
@@ -1598,8 +2679,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE sedes SET nombre = $1, ciudad = $2 WHERE id = $3 RETURNING *',
-          [nombreStr, ciudadStr, id]
+          'UPDATE sedes SET nombre = $1, ciudad = $2 WHERE id = $3 AND instancia_id = $4::uuid RETURNING *',
+          [nombreStr, ciudadStr, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Sede no encontrada' });
@@ -1628,8 +2709,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE campus SET nombre = $1, sede_id = $2, direccion = $3 WHERE id = $4 RETURNING *',
-          [nombreStr, sedeIdVal, dirStr, id]
+          'UPDATE campus SET nombre = $1, sede_id = $2, direccion = $3 WHERE id = $4 AND instancia_id = $5::uuid RETURNING *',
+          [nombreStr, sedeIdVal, dirStr, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Campus no encontrado' });
@@ -1657,8 +2738,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE facultades SET nombre = $1, campus_id = $2 WHERE id = $3 RETURNING *',
-          [nombreStr, campusIdVal, id]
+          'UPDATE facultades SET nombre = $1, campus_id = $2 WHERE id = $3 AND instancia_id = $4::uuid RETURNING *',
+          [nombreStr, campusIdVal, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Facultad no encontrada' });
@@ -1687,8 +2768,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE carreras SET nombre = $1, facultad_id = $2, codigo = $3 WHERE id = $4 RETURNING *',
-          [nombreStr, facIdVal, codStr, id]
+          'UPDATE carreras SET nombre = $1, facultad_id = $2, codigo = $3 WHERE id = $4 AND instancia_id = $5::uuid RETURNING *',
+          [nombreStr, facIdVal, codStr, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Carrera no encontrada' });
@@ -1718,8 +2799,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE asignaturas SET nombre = $1, carrera_id = $2, codigo = $3, semestre = $4 WHERE id = $5 RETURNING *',
-          [nombreStr, carIdVal, codStr, semVal, id]
+          'UPDATE asignaturas SET nombre = $1, carrera_id = $2, codigo = $3, semestre = $4 WHERE id = $5 AND instancia_id = $6::uuid RETURNING *',
+          [nombreStr, carIdVal, codStr, semVal, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Asignatura no encontrada' });
@@ -1748,8 +2829,8 @@ app.put('/api/:tabla/:id', authenticateToken, requireRoles('admin'), async (req,
 
       if (activePool) {
         const result = await activePool.query(
-          'UPDATE docente_asignatura SET docente_nombre = $1, asignatura_id = $2, seccion = $3 WHERE id = $4 RETURNING *',
-          [docStr, asigIdVal, secStr, id]
+          'UPDATE docente_asignatura SET docente_nombre = $1, asignatura_id = $2, seccion = $3 WHERE id = $4 AND instancia_id = $5::uuid RETURNING *',
+          [docStr, asigIdVal, secStr, id, instId]
         );
         if (result.rows.length === 0) {
           return res.status(404).json({ error: 'Asignación no encontrada' });
@@ -1783,6 +2864,7 @@ app.post('/api/resultados', authenticateToken, async (req: AuthRequest, res) => 
     respuestas_alumno,
     forma
   } = req.body;
+  const instId = getEffectiveInstanciaId(req.user!);
 
   try {
     const allowed = await canAccessPrueba(req.user!, String(prueba_id));
@@ -1790,10 +2872,15 @@ app.post('/api/resultados', authenticateToken, async (req: AuthRequest, res) => 
       return res.status(403).json({ error: 'No tienes permiso sobre esta evaluación.' });
     }
 
+    const quota = await checkReviewQuota(instId, 1);
+    if (!quota.ok) {
+      return res.status(403).json({ code: 'QUOTA_EXCEEDED', error: quota.message });
+    }
+
     const query = `
       INSERT INTO resultados (
-        prueba_id, alumno_rut, puntaje_obtenido, nota, respuestas_alumno, forma
-      ) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+        prueba_id, alumno_rut, puntaje_obtenido, nota, respuestas_alumno, forma, instancia_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7::uuid) RETURNING *;
     `;
     const values = [
       prueba_id,
@@ -1801,9 +2888,11 @@ app.post('/api/resultados', authenticateToken, async (req: AuthRequest, res) => 
       puntaje_obtenido,
       nota,
       JSON.stringify(respuestas_alumno),
-      forma
+      forma,
+      instId
     ];
     const result = await pool.query(query, values);
+    await recordReviewUsage(instId, String(prueba_id), req.user!.id, 1, 'individual');
     res.status(201).json({ success: true, data: result.rows[0] });
   } catch (error) {
     console.error("Error guardando resultado:", error);
@@ -1837,6 +2926,7 @@ app.get('/api/resultados', authenticateToken, async (req: AuthRequest, res) => {
 // Ruta para guardar un LOTE completo de resultados (Reemplaza los anteriores)
 app.post('/api/resultados/lote', authenticateToken, async (req: AuthRequest, res) => {
   const { prueba_id, resultados } = req.body;
+  const instId = getEffectiveInstanciaId(req.user!);
 
   if (!prueba_id || !Array.isArray(resultados) || resultados.length === 0) {
     return res.status(400).json({ error: 'Datos de lote inválidos o vacíos.' });
@@ -1847,6 +2937,11 @@ app.post('/api/resultados/lote', authenticateToken, async (req: AuthRequest, res
     return res.status(403).json({ error: 'No tienes permiso para guardar resultados en esta evaluación.' });
   }
 
+  const quota = await checkReviewQuota(instId, resultados.length);
+  if (!quota.ok) {
+    return res.status(403).json({ code: 'QUOTA_EXCEEDED', error: quota.message });
+  }
+
   const client = await pool.connect();
 
   try {
@@ -1854,7 +2949,7 @@ app.post('/api/resultados/lote', authenticateToken, async (req: AuthRequest, res
 
     // Obtener pauta, cantidad de preguntas y nivel de exigencia para calcular puntaje y nota
     const pruebaRes = await client.query(
-      'SELECT pauta_respuestas, cantidad_preguntas, nivel_exigencia FROM pruebas WHERE id = $1',
+      'SELECT pauta_respuestas, cantidad_preguntas, nivel_exigencia, instancia_id::text AS instancia_id FROM pruebas WHERE id = $1',
       [prueba_id]
     );
     if (pruebaRes.rows.length === 0) {
@@ -1863,11 +2958,12 @@ app.post('/api/resultados/lote', authenticateToken, async (req: AuthRequest, res
     }
 
     const pruebaRow = pruebaRes.rows[0];
+    const targetInstId = pruebaRow.instancia_id || instId;
 
     // 1. ELIMINAMOS los resultados anteriores de esta prueba
     await client.query('DELETE FROM resultados WHERE prueba_id = $1', [prueba_id]);
 
-    // 2. Construimos el INSERT masivo ajustado a TU ESQUEMA
+    // 2. Construimos el INSERT masivo ajustado al esquema multi-instancia
     const valuesPlaceholders: string[] = [];
     const valuesParams: any[] = [];
     let paramIndex = 1;
@@ -1880,27 +2976,29 @@ app.post('/api/resultados/lote', authenticateToken, async (req: AuthRequest, res
         pruebaRow
       );
 
-      // Columnas: prueba_id, alumno_rut, respuestas_alumno, forma, puntaje_obtenido, nota
-      valuesPlaceholders.push(`($${paramIndex}, $${paramIndex + 1}, $${paramIndex + 2}, $${paramIndex + 3}, $${paramIndex + 4}, $${paramIndex + 5})`);
+      valuesPlaceholders.push(`($${paramIndex}, $${paramIndex + 1}, $${paramIndex + 2}, $${paramIndex + 3}, $${paramIndex + 4}, $${paramIndex + 5}, $${paramIndex + 6}::uuid)`);
       valuesParams.push(
         prueba_id,
         item.rut,
         JSON.stringify(respuestas),
         forma,
         evalRow.puntajeObtenido,
-        evalRow.notaFinal
+        evalRow.notaFinal,
+        targetInstId
       );
-      paramIndex += 6;
+      paramIndex += 7;
     });
 
     const query = `
       INSERT INTO resultados (
-        prueba_id, alumno_rut, respuestas_alumno, forma, puntaje_obtenido, nota
+        prueba_id, alumno_rut, respuestas_alumno, forma, puntaje_obtenido, nota, instancia_id
       ) VALUES ${valuesPlaceholders.join(', ')}
     `;
 
     await client.query(query, valuesParams);
     await client.query('COMMIT'); // Confirmar transacción
+
+    await recordReviewUsage(targetInstId, String(prueba_id), req.user!.id, resultados.length, 'lote');
 
     res.status(201).json({ success: true, message: 'Lote guardado exitosamente', cantidad: resultados.length });
   } catch (error: any) {
@@ -2019,7 +3117,7 @@ app.get('/api/estadisticas/prueba/:prueba_id', authenticateToken, async (req: Au
     const resultadosRes = await pool.query(
       `SELECT r.*, COALESCE(a.nombre_completo, '') AS nombre_alumno, a.curso_id
        FROM resultados r
-       LEFT JOIN alumnos a ON a.rut = r.alumno_rut
+       LEFT JOIN alumnos a ON a.rut = r.alumno_rut AND a.instancia_id = r.instancia_id
        WHERE r.prueba_id = $1
        ORDER BY r.nota DESC, r.alumno_rut ASC`,
       [prueba_id]
@@ -2306,7 +3404,7 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
       FROM pruebas p
       LEFT JOIN asignaturas asig ON asig.id = p.asignatura_id
       LEFT JOIN resultados r ON r.prueba_id = p.id
-      LEFT JOIN alumnos al ON al.rut = r.alumno_rut
+      LEFT JOIN alumnos al ON al.rut = r.alumno_rut AND al.instancia_id = p.instancia_id
       LEFT JOIN cursos c ON c.id = al.curso_id
       WHERE ${filterConRes.whereSql};
     `;
@@ -2330,7 +3428,7 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
       FROM resultados r
       INNER JOIN pruebas p ON p.id = r.prueba_id
       LEFT JOIN asignaturas asig ON asig.id = p.asignatura_id
-      LEFT JOIN alumnos al ON al.rut = r.alumno_rut
+      LEFT JOIN alumnos al ON al.rut = r.alumno_rut AND al.instancia_id = p.instancia_id
       LEFT JOIN cursos c ON c.id = al.curso_id
       WHERE ${filterConRes.whereSql}
       GROUP BY
@@ -2358,7 +3456,7 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
       FROM pruebas p
       LEFT JOIN asignaturas asig ON asig.id = p.asignatura_id
       INNER JOIN resultados r ON r.prueba_id = p.id
-      LEFT JOIN alumnos al ON al.rut = r.alumno_rut
+      LEFT JOIN alumnos al ON al.rut = r.alumno_rut AND al.instancia_id = p.instancia_id
       LEFT JOIN cursos c ON c.id = al.curso_id
       WHERE ${filterConRes.whereSql}
       GROUP BY p.id, p.nombre, COALESCE(asig.nombre, p.asignatura_nombre, 'General'), p.creado_en
@@ -2378,7 +3476,7 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
         FROM resultados r
         INNER JOIN pruebas p ON p.id = r.prueba_id
         LEFT JOIN asignaturas asig ON asig.id = p.asignatura_id
-        LEFT JOIN alumnos al ON al.rut = r.alumno_rut
+        LEFT JOIN alumnos al ON al.rut = r.alumno_rut AND al.instancia_id = p.instancia_id
         LEFT JOIN cursos c ON c.id = al.curso_id
         WHERE ${filterConRes.whereSql}
         GROUP BY r.alumno_rut
@@ -2388,23 +3486,27 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
     const destacadosSql = `${alumnosBaseSql} SELECT * FROM resumen_alumnos ORDER BY promedio_nota DESC, evaluaciones_rendidas DESC LIMIT 10;`;
     const enRiesgoSql = `${alumnosBaseSql} SELECT * FROM resumen_alumnos WHERE promedio_nota < 4.0 ORDER BY promedio_nota ASC, evaluaciones_rendidas DESC;`;
 
-    // Catálogo de filtros disponibles acotado según el rol del usuario
+    // Catálogo de filtros disponibles acotado según el rol e instancia del usuario
     const scopeFiltros = buildPruebaScopeSql(user, 'p', 1);
-    let usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE rol = 'docente'`;
-    const usuariosFiltroParams: any[] = [];
-    if (user.rol === 'docente') {
-      usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE id = $1::uuid`;
-      usuariosFiltroParams.push(user.id);
-    } else if ((user.rol === 'jefe_carrera' || user.rol === 'director') && user.carrera_id) {
-      usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE carrera_id = $1::uuid`;
-      usuariosFiltroParams.push(user.carrera_id);
-    } else if (user.rol === 'decano' && user.facultad_id) {
+    const instIdDoc = getEffectiveInstanciaId(user);
+    let usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE instancia_id = $1::uuid AND rol = 'docente'`;
+    const usuariosFiltroParams: any[] = [instIdDoc];
+    if (user.rol === 'docente' && !user.es_super_admin) {
+      usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE id = $1::uuid AND instancia_id = $2::uuid`;
+      usuariosFiltroParams.length = 0;
+      usuariosFiltroParams.push(user.id, instIdDoc);
+    } else if ((user.rol === 'jefe_carrera' || user.rol === 'director') && !user.es_super_admin && user.carrera_id) {
+      usuariosFiltroSql = `SELECT id::text AS id, nombre_completo AS nombre FROM usuarios WHERE carrera_id = $1::uuid AND instancia_id = $2::uuid`;
+      usuariosFiltroParams.length = 0;
+      usuariosFiltroParams.push(user.carrera_id, instIdDoc);
+    } else if (user.rol === 'decano' && !user.es_super_admin && user.facultad_id) {
       usuariosFiltroSql = `
         SELECT u.id::text AS id, u.nombre_completo AS nombre
         FROM usuarios u
         LEFT JOIN carreras ca ON ca.id = u.carrera_id
-        WHERE u.facultad_id = $1::uuid OR ca.facultad_id = $1::uuid`;
-      usuariosFiltroParams.push(user.facultad_id);
+        WHERE u.instancia_id = $2::uuid AND (u.facultad_id = $1::uuid OR ca.facultad_id = $1::uuid)`;
+      usuariosFiltroParams.length = 0;
+      usuariosFiltroParams.push(user.facultad_id, instIdDoc);
     }
 
     const [gestionRes, rankingRes, evolucionRes, destacadosRes, enRiesgoRes, docentesCatalogRes, docentesPruebasRes, asigCatalogRes, cursosCatalogRes] = await Promise.all([
@@ -2427,7 +3529,7 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
          WHERE ${scopeFiltros.sql} AND COALESCE(a.nombre, p.asignatura_nombre) IS NOT NULL AND COALESCE(a.nombre, p.asignatura_nombre) <> ''`,
         scopeFiltros.params
       ),
-      pool.query(`SELECT id::text AS id, nombre, anio_academico FROM cursos ORDER BY anio_academico DESC, nombre ASC`),
+      pool.query(`SELECT id::text AS id, nombre, anio_academico FROM cursos WHERE instancia_id = $1::uuid ORDER BY anio_academico DESC, nombre ASC`, [instIdDoc]),
     ]);
 
     const docMap = new Map<string, { id: string; nombre: string }>();
@@ -2471,118 +3573,112 @@ app.get('/api/estadisticas/docente', authenticateToken, async (req: AuthRequest,
 });
 
 // ==========================================
-// RUTA PARA VALIDAR SI UN RUT EXISTE EN LA BD
+// RUTA PARA VALIDAR SI UN RUT EXISTE EN LA BD (acotado por instancia)
 // ==========================================
-app.get('/api/alumnos/validar/:rut', authenticateToken, async (req, res) => {
-  // 1. Obtenemos el RUT que viene en la URL (ej: /api/alumnos/validar/12785317-7)
+app.get('/api/alumnos/validar/:rut', authenticateToken, async (req: AuthRequest, res) => {
   const { rut } = req.params;
-  
+  const instId = getEffectiveInstanciaId(req.user!);
+
   try {
-    // 2. Consultamos la tabla "alumnos" en Neon
-    const result = await pool.query('SELECT * FROM alumnos WHERE rut = $1', [rut]);
-    
-    // 3. Si encontramos al menos 1 resultado, el alumno existe.
+    const result = await pool.query(
+      'SELECT * FROM alumnos WHERE rut = $1 AND instancia_id = $2::uuid',
+      [rut, instId]
+    );
+
     if (result.rows.length > 0) {
       res.json({ existe: true, alumno: result.rows[0] });
     } else {
-      // Si no hay resultados, el RUT no está registrado.
       res.json({ existe: false });
     }
   } catch (error) {
-    // Si hay un error en la base de datos, avisamos al frontend.
     console.error("Error validando RUT:", error);
     res.status(500).json({ error: "Error interno" });
   }
 });
 
 // ==========================================
-// RUTA PARA IMPORTAR ALUMNOS MASIVAMENTE (Optimizada y Deduplicada)
+// RUTA PARA IMPORTAR ALUMNOS MASIVAMENTE (Optimizada, Deduplicada y por Instancia)
 // ==========================================
-app.post('/api/alumnos/importar', authenticateToken, requireRoles('admin', 'jefe_carrera', 'director', 'decano'), async (req, res) => {
-  const { alumnos } = req.body; 
-  
+app.post('/api/alumnos/importar', authenticateToken, requireRoles('admin', 'jefe_carrera', 'director', 'decano'), async (req: AuthRequest, res) => {
+  const { alumnos } = req.body;
+  const instId = getEffectiveInstanciaId(req.user!);
+
   if (!Array.isArray(alumnos) || alumnos.length === 0) {
     return res.status(400).json({ error: "No se recibieron alumnos válidos." });
   }
 
   try {
-    // 1. DEDUPLICACIÓN: Usamos un Mapa para quedarnos con un solo registro por RUT.
-    // Si un RUT aparece 2 veces, el mapa se queda con la última aparición.
     const mapaUnicos = new Map();
     for (const alumno of alumnos) {
-      mapaUnicos.set(alumno.rut, alumno);
+      if (alumno?.rut && alumno?.nombre_completo) {
+        mapaUnicos.set(alumno.rut, alumno);
+      }
     }
     const alumnosUnicos = Array.from(mapaUnicos.values());
 
-    // 2. INSERCIÓN MASIVA POR LOTES (para no saturar Postgres)
     const BATCH_SIZE = 1000;
     let procesados = 0;
 
     for (let i = 0; i < alumnosUnicos.length; i += BATCH_SIZE) {
       const batch = alumnosUnicos.slice(i, i + BATCH_SIZE);
-      
+
       const valuesPlaceholders: string[] = [];
       const valuesParams: any[] = [];
-      
+
       batch.forEach((alumno: any, index) => {
-        const offset = index * 2;
-        valuesPlaceholders.push(`($${offset + 1}, $${offset + 2})`);
-        valuesParams.push(alumno.rut, alumno.nombre_completo);
+        const offset = index * 3;
+        valuesPlaceholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}::uuid)`);
+        valuesParams.push(alumno.rut, alumno.nombre_completo, instId);
       });
 
       const query = `
-        INSERT INTO alumnos (rut, nombre_completo) 
+        INSERT INTO alumnos (rut, nombre_completo, instancia_id)
         VALUES ${valuesPlaceholders.join(', ')}
-        ON CONFLICT (rut) DO UPDATE 
+        ON CONFLICT (instancia_id, rut) DO UPDATE
         SET nombre_completo = EXCLUDED.nombre_completo;
       `;
-      
+
       const result = await pool.query(query, valuesParams);
-      procesados += result.rowCount || 0; 
+      procesados += result.rowCount || 0;
     }
 
-    // 3. Respuesta de éxito
     const duplicadosEliminados = alumnos.length - alumnosUnicos.length;
-    const mensajeExtra = duplicadosEliminados > 0 
-      ? ` (se ignoraron ${duplicadosEliminados} RUTs duplicados en el Excel)` 
+    const mensajeExtra = duplicadosEliminados > 0
+      ? ` (se ignoraron ${duplicadosEliminados} RUTs duplicados en el Excel)`
       : '';
 
-    res.json({ 
-      success: true, 
+    res.json({
+      success: true,
       message: `Éxito. Se procesaron ${procesados} alumnos${mensajeExtra}.`
     });
-
   } catch (error: any) {
     console.error("Error en importación masiva:", error);
     res.status(500).json({ error: "Error interno al guardar en la base de datos: " + error.message });
   }
 });
 
-// Ruta para buscar alumnos por nombre o apellido
-app.get('/api/alumnos/buscar', authenticateToken, async (req, res) => {
+// Ruta para buscar alumnos por nombre o apellido (acotada por instancia)
+app.get('/api/alumnos/buscar', authenticateToken, async (req: AuthRequest, res) => {
+  const instId = getEffectiveInstanciaId(req.user!);
   try {
     const query = req.query.q as string;
-    
+
     if (!query || query.trim().length < 3) {
       return res.json([]);
     }
 
-    // 1. Separamos lo que escribió el usuario por espacios.
     const palabras = query.trim().split(/\s+/);
-    
-    // 2. Construimos las condiciones usando translate() para ignorar tildes, diéresis y ñ.
-    // translate() busca caracteres específicos y los reemplaza por otros.
-    const condiciones = palabras.map((_, index) => 
-      `translate(lower(nombre_completo), 'áéíóúüñ', 'aeiouun') LIKE translate(lower($${index + 1}), 'áéíóúüñ', 'aeiouun')`
+
+    const condiciones = palabras.map((_, index) =>
+      `translate(lower(nombre_completo), 'áéíóúüñ', 'aeiouun') LIKE translate(lower($${index + 2}), 'áéíóúüñ', 'aeiouun')`
     ).join(' AND ');
-    
-    // 3. Los valores a buscar se pasan igual
-    const valores = palabras.map(p => `%${p}%`);
+
+    const valores = [instId, ...palabras.map(p => `%${p}%`)];
 
     const result = await pool.query(
-      `SELECT rut, nombre_completo AS nombre, '' AS apellido, '' AS carrera 
-       FROM alumnos 
-       WHERE ${condiciones} 
+      `SELECT rut, nombre_completo AS nombre, '' AS apellido, '' AS carrera
+       FROM alumnos
+       WHERE instancia_id = $1::uuid AND ${condiciones}
        LIMIT 10`,
       valores
     );
@@ -2615,8 +3711,8 @@ if (!isDevBackend) {
 // Exportamos la app para Vercel (Serverless)
 export default app;
 
-// Para AI Studio o entorno local, seguimos levantando el servidor tradicional
-if (process.env.NODE_ENV !== 'production') {
+// Para AI Studio, Cloud Run o entorno local, levantamos el servidor tradicional (solo se omite en Vercel Serverless)
+if (!process.env.VERCEL) {
   const PORT = Number(process.env.BACKEND_PORT || process.env.PORT || 3000);
   app.listen(PORT, '0.0.0.0', () => console.log(`Backend en puerto ${PORT}`));
 }

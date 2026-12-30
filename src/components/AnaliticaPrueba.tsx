@@ -26,6 +26,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { evaluarEstadoPauta } from '../utils/pautaStatus';
+import { useTenant } from '../context/TenantContext';
 
 export interface AnaliticaPruebaProps {
   pruebaId: string;
@@ -218,6 +219,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
   refreshTrigger = 0,
   onIrAPauta,
 }) => {
+  const { instancia } = useTenant();
   const [subTab, setSubTab] = useState<SubTab>('resumen');
   const [data, setData] = useState<PruebaAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -357,7 +359,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
     setExporting(true);
     try {
       const workbook = new ExcelJS.Workbook();
-      workbook.creator = 'EvalUA — Universidad Autónoma de Chile';
+      workbook.creator = `${instancia?.nombre_app || 'EvalUA'} — ${instancia?.nombre || 'Institución'}`;
       workbook.created = new Date();
 
       const sheetMatriz = workbook.addWorksheet('Sábana de Resultados', {
@@ -626,14 +628,14 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
 
   if (error) {
     return (
-      <div className="bg-white rounded-2xl border border-[#DA291C]/30 p-8 max-w-4xl mx-auto text-center space-y-3">
-        <AlertCircle className="w-8 h-8 text-[#DA291C] mx-auto" />
-        <h3 className="text-base font-bold text-[#3D3935]">Error cargando analítica de evaluación</h3>
+      <div className="bg-white rounded-2xl border border-brand/30 p-8 max-w-4xl mx-auto text-center space-y-3">
+        <AlertCircle className="w-8 h-8 text-brand mx-auto" />
+        <h3 className="text-base font-bold text-brand-secondary">Error cargando analítica de evaluación</h3>
         <p className="text-sm text-[#6E6A66]">{error}</p>
         <button
           type="button"
           onClick={fetchAnalytics}
-          className="px-4 py-2 text-xs font-semibold bg-[#3D3935] text-white rounded-xl hover:bg-[#2E2B28] transition-colors cursor-pointer"
+          className="px-4 py-2 text-xs font-semibold bg-brand-secondary text-white rounded-xl hover:bg-[#2E2B28] transition-colors cursor-pointer"
         >
           Reintentar
         </button>
@@ -679,14 +681,14 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
         {alertaPautaBanner}
         <div className="bg-white rounded-2xl border border-[#DADADA] p-12 max-w-5xl mx-auto text-center space-y-3">
           <BarChart3 className="w-10 h-10 text-[#DADADA] mx-auto" />
-          <h3 className="text-base font-bold text-[#3D3935]">Sin resultados procesados aún</h3>
+          <h3 className="text-base font-bold text-brand-secondary">Sin resultados procesados aún</h3>
           <p className="text-sm text-[#6E6A66] max-w-md mx-auto">
             Escanea y guarda al menos un lote de hojas OMR en la pestaña Lectura de Respuestas para habilitar los gráficos, el análisis psicométrico y la matriz Excel.
           </p>
           <button
             type="button"
             onClick={fetchAnalytics}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#3D3935] bg-[#F5F5F5] hover:bg-[#EAEAEA] border border-[#DADADA] rounded-xl transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-brand-secondary bg-[#F5F5F5] hover:bg-[#EAEAEA] border border-[#DADADA] rounded-xl transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Actualizar</span>
@@ -748,8 +750,8 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             onClick={() => setSubTab('resumen')}
             className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'resumen'
-                ? 'bg-white text-[#DA291C] shadow-xs border border-[#DADADA]/70'
-                : 'text-[#6E6A66] hover:text-[#3D3935]'
+                ? 'bg-white text-brand shadow-xs border border-[#DADADA]/70'
+                : 'text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -761,8 +763,8 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             onClick={() => setSubTab('psicometrico')}
             className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'psicometrico'
-                ? 'bg-white text-[#DA291C] shadow-xs border border-[#DADADA]/70'
-                : 'text-[#6E6A66] hover:text-[#3D3935]'
+                ? 'bg-white text-brand shadow-xs border border-[#DADADA]/70'
+                : 'text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
@@ -776,7 +778,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
               className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subTab === 'desarrollo'
                   ? 'bg-white text-purple-900 shadow-xs border border-purple-200'
-                  : 'text-[#6E6A66] hover:text-[#3D3935]'
+                  : 'text-[#6E6A66] hover:text-brand-secondary'
               }`}
             >
               <PenTool className={`w-3.5 h-3.5 ${subTab === 'desarrollo' ? 'text-purple-700' : 'text-purple-600'}`} />
@@ -798,8 +800,8 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             onClick={() => setSubTab('sabana')}
             className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'sabana'
-                ? 'bg-white text-[#DA291C] shadow-xs border border-[#DADADA]/70'
-                : 'text-[#6E6A66] hover:text-[#3D3935]'
+                ? 'bg-white text-brand shadow-xs border border-[#DADADA]/70'
+                : 'text-[#6E6A66] hover:text-brand-secondary'
             }`}
           >
             <Table2 className="w-3.5 h-3.5" />
@@ -812,7 +814,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             type="button"
             onClick={fetchAnalytics}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#3D3935] bg-[#F5F5F5] hover:bg-[#EAEAEA] border border-[#DADADA] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-secondary bg-[#F5F5F5] hover:bg-[#EAEAEA] border border-[#DADADA] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Actualizar</span>
@@ -839,7 +841,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
             <div className="bg-white rounded-2xl border border-[#DADADA] p-4">
               <p className="text-xs font-medium text-[#6E6A66]">Promedio del Curso</p>
-              <p className={`text-2xl font-bold mt-1 font-mono tabular-nums ${data.kpis.promedio >= 4.0 ? 'text-[#3D3935]' : 'text-[#DA291C]'}`}>
+              <p className={`text-2xl font-bold mt-1 font-mono tabular-nums ${data.kpis.promedio >= 4.0 ? 'text-brand-secondary' : 'text-brand'}`}>
                 {data.kpis.promedio.toFixed(2)}
               </p>
               <p className="text-xs text-[#6E6A66]/80 mt-1">Exigencia {data.kpis.nivel_exigencia}%</p>
@@ -863,7 +865,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
 
             <div className="bg-white rounded-2xl border border-[#DADADA] p-4">
               <p className="text-xs font-medium text-[#6E6A66]">% de Aprobación</p>
-              <p className="text-2xl font-bold mt-1 font-mono tabular-nums text-[#3D3935]">
+              <p className="text-2xl font-bold mt-1 font-mono tabular-nums text-brand-secondary">
                 {data.kpis.tasa_aprobacion.toFixed(1)}%
               </p>
               <p className="text-xs text-[#6E6A66] mt-1 tabular-nums">
@@ -873,7 +875,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
 
             <div className="bg-white rounded-2xl border border-[#DADADA] p-4 col-span-2 sm:col-span-1">
               <p className="text-xs font-medium text-[#6E6A66]">Total Evaluados</p>
-              <p className="text-2xl font-bold mt-1 font-mono tabular-nums text-[#DA291C]">
+              <p className="text-2xl font-bold mt-1 font-mono tabular-nums text-brand">
                 {data.kpis.total_evaluados}
               </p>
               <p className="text-xs text-[#6E6A66]/80 mt-1">Hojas procesadas</p>
@@ -884,7 +886,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           <div className="bg-white rounded-2xl border border-[#DADADA] p-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
               <div>
-                <h3 className="text-base font-bold text-[#3D3935]">Histograma de Distribución de Notas</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Histograma de Distribución de Notas</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   Agrupación por tramos en escala chilena (aprobación desde nota 4.0)
                 </p>
@@ -944,7 +946,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
             <div className="px-6 py-4 border-b border-[#DADADA] flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-[#3D3935]">Nómina de Alumnos Evaluados</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Nómina de Alumnos Evaluados</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   Calificaciones ordenadas de mayor a menor rendimiento
                 </p>
@@ -953,7 +955,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-[#3D3935]">
+                  <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-brand-secondary">
                     <th className="py-3 px-6">RUT</th>
                     <th className="py-3 px-6">Alumno</th>
                     <th className="py-3 px-4 text-center">Forma</th>
@@ -967,10 +969,10 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                     const aprobado = row.nota >= 4.0;
                     return (
                       <tr key={row.id || row.alumno_rut} className="hover:bg-[#F5F5F5]/70 transition-colors">
-                        <td className="py-3 px-6 font-mono text-xs text-[#3D3935] tabular-nums">{row.alumno_rut}</td>
-                        <td className="py-3 px-6 text-[#3D3935] font-medium">{row.nombre_alumno}</td>
+                        <td className="py-3 px-6 font-mono text-xs text-brand-secondary tabular-nums">{row.alumno_rut}</td>
+                        <td className="py-3 px-6 text-brand-secondary font-medium">{row.nombre_alumno}</td>
                         <td className="py-3 px-4 text-center text-xs text-[#6E6A66]">{row.forma}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#3D3935]">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-brand-secondary">
                           {row.puntaje_obtenido} / {row.puntaje_total ?? data.prueba.puntaje_total ?? data.prueba.cantidad_preguntas}
                         </td>
                         <td className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${aprobado ? 'text-emerald-700' : 'text-rose-700'}`}>
@@ -997,7 +999,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           {/* Gráfico rápido de Dificultad P por Pregunta */}
           <div className="bg-white rounded-2xl border border-[#DADADA] p-6">
             <div className="mb-4">
-              <h3 className="text-base font-bold text-[#3D3935]">Índice de Dificultad (P) por Ítem</h3>
+              <h3 className="text-base font-bold text-brand-secondary">Índice de Dificultad (P) por Ítem</h3>
               <p className="text-xs text-[#6E6A66] mt-0.5">
                 Proporción de respuestas correctas por pregunta (rango óptimo recomendado: 0.30 a 0.85)
               </p>
@@ -1041,7 +1043,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
             <div className="px-6 py-4 border-b border-[#DADADA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-[#3D3935]">Análisis de Distractores y Discriminación</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Análisis de Distractores y Discriminación</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   D = % acierto del 27% superior menos % acierto del 27% inferior
                 </p>
@@ -1054,12 +1056,12 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-[#3D3935]">
+                  <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-brand-secondary">
                     <th className="py-3 px-4">
                       <button
                         type="button"
                         onClick={() => handleSort('numero')}
-                        className="inline-flex items-center gap-1 hover:text-[#DA291C] cursor-pointer"
+                        className="inline-flex items-center gap-1 hover:text-brand cursor-pointer"
                       >
                         <span>Pregunta</span>
                         <ArrowUpDown className="w-3 h-3" />
@@ -1075,7 +1077,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSort('indice_dificultad')}
-                        className="inline-flex items-center gap-1 hover:text-[#DA291C] cursor-pointer"
+                        className="inline-flex items-center gap-1 hover:text-brand cursor-pointer"
                       >
                         <span>Dificultad (P)</span>
                         <ArrowUpDown className="w-3 h-3" />
@@ -1085,7 +1087,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSort('indice_discriminacion')}
-                        className="inline-flex items-center gap-1 hover:text-[#DA291C] cursor-pointer"
+                        className="inline-flex items-center gap-1 hover:text-brand cursor-pointer"
                       >
                         <span>Discriminación (D)</span>
                         <ArrowUpDown className="w-3 h-3" />
@@ -1099,7 +1101,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                     const disc = getDiscriminacionLabel(q.indice_discriminacion);
                     return (
                       <tr key={q.numero} className="hover:bg-[#F5F5F5]/70 transition-colors">
-                        <td className="py-2.5 px-4 font-mono font-bold text-[#3D3935] tabular-nums">
+                        <td className="py-2.5 px-4 font-mono font-bold text-brand-secondary tabular-nums">
                           #{String(q.numero).padStart(2, '0')}
                         </td>
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-700 bg-emerald-50/50">
@@ -1144,7 +1146,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                             <span className="text-[#6E6A66]/70 font-sans">Anulada</span>
                           ) : (
                             <>
-                              <span className="font-bold text-[#3D3935]">{q.indice_dificultad.toFixed(2)}</span>
+                              <span className="font-bold text-brand-secondary">{q.indice_dificultad.toFixed(2)}</span>
                               <span className={`ml-2 text-xs font-sans font-semibold ${dif.cls}`}>
                                 {q.tipo === 'desarrollo' ? `${Math.round(q.indice_dificultad * 100)}% logro` : dif.text}
                               </span>
@@ -1156,7 +1158,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                             <span className="text-[#6E6A66]/70 font-sans">-</span>
                           ) : (
                             <>
-                              <span className="font-bold text-[#3D3935]">{q.indice_discriminacion.toFixed(2)}</span>
+                              <span className="font-bold text-brand-secondary">{q.indice_discriminacion.toFixed(2)}</span>
                               <span className={`ml-2 text-xs font-sans font-semibold ${disc.cls}`}>
                                 {disc.text}
                               </span>
@@ -1195,7 +1197,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             <div className="px-6 py-4 border-b border-[#DADADA] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h3 className="text-base font-bold text-[#3D3935]">
+                  <h3 className="text-base font-bold text-brand-secondary">
                     Corrección de Preguntas de Desarrollo
                   </h3>
                   {desarrolloResumen.pendientesCount === 0 ? (
@@ -1215,7 +1217,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#3D3935] cursor-pointer select-none bg-[#F5F5F5] px-3 py-2 rounded-xl border border-[#DADADA]">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-brand-secondary cursor-pointer select-none bg-[#F5F5F5] px-3 py-2 rounded-xl border border-[#DADADA]">
                   <input
                     type="checkbox"
                     checked={soloPendientesDesarrollo}
@@ -1228,7 +1230,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                 <button
                   type="button"
                   onClick={() => setSubTab('sabana')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#3D3935] bg-white hover:bg-[#F5F5F5] border border-[#DADADA] rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-secondary bg-white hover:bg-[#F5F5F5] border border-[#DADADA] rounded-xl transition-colors cursor-pointer"
                 >
                   <Table2 className="w-3.5 h-3.5 text-[#6E6A66]" />
                   <span>Ver Sábana Completa</span>
@@ -1239,7 +1241,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             {filasVisibles.length === 0 ? (
               <div className="p-10 text-center space-y-2">
                 <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto" />
-                <p className="text-sm font-bold text-[#3D3935]">¡No quedan alumnos pendientes!</p>
+                <p className="text-sm font-bold text-brand-secondary">¡No quedan alumnos pendientes!</p>
                 <p className="text-xs text-[#6E6A66]">
                   Todas las respuestas de desarrollo ya tienen puntaje asignado. Desmarca el filtro para editar calificaciones existentes.
                 </p>
@@ -1248,8 +1250,8 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#3D3935] text-white text-xs font-semibold">
-                      <th className="py-3 px-4 sticky left-0 z-10 bg-[#3D3935] border-r border-[#524D47] min-w-[120px]">
+                    <tr className="bg-brand-secondary text-white text-xs font-semibold">
+                      <th className="py-3 px-4 sticky left-0 z-10 bg-brand-secondary border-r border-[#524D47] min-w-[120px]">
                         RUT
                       </th>
                       <th className="py-3 px-4 border-r border-[#524D47] min-w-[200px]">
@@ -1280,10 +1282,10 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                   <tbody className="divide-y divide-[#DADADA] text-xs sm:text-sm">
                     {filasVisibles.map((row, rowIdx) => (
                       <tr key={row.id || row.alumno_rut} className="hover:bg-[#F5F5F5]/70 transition-colors">
-                        <td className="py-2.5 px-4 sticky left-0 z-10 bg-white border-r border-[#DADADA] font-mono text-xs text-[#3D3935] tabular-nums">
+                        <td className="py-2.5 px-4 sticky left-0 z-10 bg-white border-r border-[#DADADA] font-mono text-xs text-brand-secondary tabular-nums">
                           {row.alumno_rut}
                         </td>
-                        <td className="py-2.5 px-4 border-r border-[#DADADA] text-[#3D3935] font-medium truncate max-w-[240px]">
+                        <td className="py-2.5 px-4 border-r border-[#DADADA] text-brand-secondary font-medium truncate max-w-[240px]">
                           {row.nombre_alumno}
                         </td>
                         <td className="py-2.5 px-3 text-center font-mono text-xs text-[#6E6A66] border-r border-[#DADADA]">
@@ -1321,7 +1323,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                             </td>
                           );
                         })}
-                        <td className="py-2.5 px-4 text-center font-mono tabular-nums text-xs font-semibold text-[#3D3935] border-r border-[#DADADA]">
+                        <td className="py-2.5 px-4 text-center font-mono tabular-nums text-xs font-semibold text-brand-secondary border-r border-[#DADADA]">
                           {row.puntaje_obtenido} / {row.puntaje_total ?? data.prueba.puntaje_total ?? data.prueba.cantidad_preguntas}
                         </td>
                         <td
@@ -1354,13 +1356,13 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
           <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
             <div className="px-6 py-4 border-b border-[#DADADA] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-[#3D3935]">Sábana de Respuestas por Alumno</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Sábana de Respuestas por Alumno</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   Matriz completa de respuestas marcadas frente a la pauta oficial
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[#3D3935]">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-brand-secondary">
                 {desarrolloResumen.tieneDesarrollo && (
                   <button
                     type="button"
@@ -1405,8 +1407,8 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#3D3935] text-white text-xs font-semibold">
-                    <th className="py-2.5 px-4 sticky left-0 z-10 bg-[#3D3935] border-r border-[#524D47] min-w-[120px]">
+                  <tr className="bg-brand-secondary text-white text-xs font-semibold">
+                    <th className="py-2.5 px-4 sticky left-0 z-10 bg-brand-secondary border-r border-[#524D47] min-w-[120px]">
                       RUT
                     </th>
                     <th className="py-2.5 px-4 border-r border-[#524D47] min-w-[190px]">
@@ -1425,7 +1427,7 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                     ))}
                   </tr>
                   {/* Fila de pauta base */}
-                  <tr className="bg-[#F5F5F5] text-[#3D3935] text-xs font-bold border-b border-[#DADADA]">
+                  <tr className="bg-[#F5F5F5] text-brand-secondary text-xs font-bold border-b border-[#DADADA]">
                     <td className="py-2 px-4 sticky left-0 z-10 bg-[#F5F5F5] border-r border-[#DADADA] font-mono">
                       PAUTA
                     </td>
@@ -1454,13 +1456,13 @@ export const AnaliticaPrueba: React.FC<AnaliticaPruebaProps> = ({
                 <tbody className="divide-y divide-[#DADADA] text-xs">
                   {data.matriz.map((row, rowIdx) => (
                     <tr key={row.id || row.alumno_rut} className="hover:bg-[#F5F5F5]/50">
-                      <td className="py-2 px-4 sticky left-0 z-10 bg-white border-r border-[#DADADA] font-mono text-[#3D3935] tabular-nums">
+                      <td className="py-2 px-4 sticky left-0 z-10 bg-white border-r border-[#DADADA] font-mono text-brand-secondary tabular-nums">
                         {row.alumno_rut}
                       </td>
-                      <td className="py-2 px-4 border-r border-[#DADADA] text-[#3D3935] truncate max-w-[220px]">
+                      <td className="py-2 px-4 border-r border-[#DADADA] text-brand-secondary truncate max-w-[220px]">
                         {row.nombre_alumno}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono tabular-nums font-semibold text-[#3D3935] border-r border-[#DADADA]">
+                      <td className="py-2 px-3 text-center font-mono tabular-nums font-semibold text-brand-secondary border-r border-[#DADADA]">
                         {row.puntaje_obtenido}
                       </td>
                       <td

@@ -18,6 +18,10 @@ export interface PautaData {
   /** Identificador de la prueba (0-65535) que la app usará para buscar la pauta al leer.
    *  Si no se entrega, se calcula a partir de carrera|asignatura|seccion|fecha. */
   idPrueba?: number;
+  institucionNombre?: string;
+  campoGrupoLabel?: string;
+  campoSeccionLabel?: string;
+  logoUrl?: string | null;
 }
 
 /** ID efectivo de la prueba (el mismo que queda impreso en el código de hoja). */
@@ -46,14 +50,19 @@ export function generarFormularioOmrPdf(data: PautaData): jsPDF {
   doc.rect(W - margin - 10, H - margin - 10, 10, 10, 'F');
 
   /* ---------- 2. ENCABEZADO ---------- */
+  const institucionTitulo = (data.institucionNombre || 'UNIVERSIDAD AUTÓNOMA DE CHILE').toUpperCase();
+  const grupoLabel = data.campoGrupoLabel || 'CARRERA:';
+  const seccionLabel = data.campoSeccionLabel || 'SECCIÓN:';
+  const seccionWord = seccionLabel.replace(/:$/, '');
+
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('UNIVERSIDAD AUTÓNOMA DE CHILE', 25, 21);
+  doc.setFontSize(institucionTitulo.length > 36 ? 11.5 : 14);
+  doc.text(institucionTitulo, 25, 21, { maxWidth: 102 });
 
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  const sub = doc.splitTextToSize(`${data.asignatura} | ${data.carrera}` + (data.seccion ? ` | Sección ${data.seccion}` : ''), 98);
+  const sub = doc.splitTextToSize(`${data.asignatura} | ${data.carrera}` + (data.seccion ? ` | ${seccionWord} ${data.seccion}` : ''), 98);
   doc.text(sub[0], 25, 27);
 
   // Código de hoja: 48 círculos (relleno = 1). Lo lee el escáner; el texto de abajo es para humanos.
@@ -131,9 +140,9 @@ export function generarFormularioOmrPdf(data: PautaData): jsPDF {
   doc.setLineDashPattern([1, 1], 0);
   doc.line(ID.datosX + 5, ID.y + 21, xFin, ID.y + 21);   // segunda línea para el nombre
   doc.setLineDashPattern([], 0);
-  campo('CARRERA:', ID.y + 31, ID.datosX + 26, xFin);
+  campo(grupoLabel, ID.y + 31, ID.datosX + 26, xFin);
   campo('ASIGNATURA:', ID.y + 41, ID.datosX + 32, xFin);
-  campo('SECCIÓN:', ID.y + 51, ID.datosX + 26, ID.datosX + 48);
+  campo(seccionLabel, ID.y + 51, ID.datosX + 26, ID.datosX + 48);
   campo('FECHA:', ID.y + 51, ID.datosX + 64, xFin, ID.datosX + 52);
 
   if (layout.forma) {

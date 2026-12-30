@@ -350,24 +350,24 @@ export const EscanearPrueba: React.FC<{
 
   return (
     <div className="bg-white rounded-2xl max-w-7xl w-full shadow-2xl border border-[#DADADA] flex flex-col h-[90vh] overflow-hidden">
-      <div className="bg-[#3D3935] text-white px-6 py-4 flex items-center justify-between shrink-0 border-b-2 border-[#DA291C]">
+      <div className="bg-brand-secondary text-white px-6 py-4 flex items-center justify-between shrink-0 border-b-2 border-brand">
         <div className="flex items-center gap-3">
-          <ScanLine className="w-5 h-5 text-[#DA291C]" />
+          <ScanLine className="w-5 h-5 text-brand" />
           <h2 className="font-bold text-lg">Procesamiento por Lotes</h2>
         </div>
         {onClose && <button onClick={onClose} className="text-white/70 hover:text-white cursor-pointer"><X className="w-5 h-5" /></button>}
       </div>
 
       {modoLote && loteProcesado.length > 0 ? (
-        <div className="flex-1 overflow-hidden flex flex-col p-6 bg-[#F3F3F3]">
+        <div className="flex-1 overflow-hidden flex flex-col p-6 bg-brand-canvas">
           <div className="flex items-center justify-between pb-4 border-b border-[#DADADA]">
             <div>
-              <h3 className="text-lg font-bold text-[#3D3935]">Resumen del Lote</h3>
-              <p className="text-sm text-[#3D3935]/70">
+              <h3 className="text-lg font-bold text-brand-secondary">Resumen del Lote</h3>
+              <p className="text-sm text-brand-secondary/70">
                 Se procesaron {loteProcesado.length} hojas. <span className="font-bold text-emerald-600">{loteProcesado.length - hojasConErrores.length} están perfectas</span> y {hojasConErrores.length} requieren revisión manual.
               </p>
             </div>
-            <button onClick={() => setModoLote(false)} className="text-sm font-semibold text-[#DA291C] hover:text-[#B82116] cursor-pointer">
+            <button onClick={() => setModoLote(false)} className="text-sm font-semibold text-brand hover:text-brand-hover cursor-pointer">
               Volver a Cargar
             </button>
           </div>
@@ -377,7 +377,7 @@ export const EscanearPrueba: React.FC<{
               <div className="flex flex-col items-center justify-center h-full text-emerald-600">
                 <CheckCircle2 className="w-16 h-16 mb-4" />
                 <h3 className="text-xl font-bold">¡Todo perfecto!</h3>
-                <p className="text-[#3D3935]/70 mt-2">Todas las hojas se leyeron correctamente y los RUT están registrados.</p>
+                <p className="text-brand-secondary/70 mt-2">Todas las hojas se leyeron correctamente y los RUT están registrados.</p>
               </div>
             ) : (
               hojasConErrores.map((hoja, idx) => {
@@ -396,7 +396,7 @@ export const EscanearPrueba: React.FC<{
                     'bg-white border-[#DADADA]'
                   }`}>
                     <div 
-                      className="w-32 h-40 shrink-0 border border-[#DADADA] rounded bg-[#F5F5F5] overflow-hidden cursor-pointer hover:ring-2 hover:ring-[#DA291C] transition-all"
+                      className="w-32 h-40 shrink-0 border border-[#DADADA] rounded bg-[#F5F5F5] overflow-hidden cursor-pointer hover:ring-2 hover:ring-brand transition-all"
                       onClick={() => setHojaParaZoom(hoja)}
                       title="Click para ampliar imagen"
                     >
@@ -433,25 +433,25 @@ export const EscanearPrueba: React.FC<{
 
                       {(tieneErrorRut || rutNoRegistrado) && (
                         <div className="mt-2 bg-white p-2 border border-[#DADADA] rounded-lg shadow-sm w-full max-w-md">
-                          <label className="text-[11px] font-semibold text-[#3D3935]/80 block mb-1">Asignación Manual: Buscar alumno por nombre</label>
+                          <label className="text-[11px] font-semibold text-brand-secondary/80 block mb-1">Asignación Manual: Buscar alumno por nombre</label>
                           <input
                             type="text"
                             placeholder="Escribe al menos 3 letras del nombre o apellido..."
-                            className="w-full px-2 py-1 text-sm border border-[#DADADA] rounded mb-2 focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] outline-none"
+                            className="w-full px-2 py-1 text-sm border border-[#DADADA] rounded mb-2 focus:ring-2 focus:ring-brand/20 focus:border-brand outline-none"
                             value={busquedaAlumno}
                             onChange={(e) => {
                               setBusquedaAlumno(e.target.value);
                               buscarAlumnos(e.target.value);
                             }}
                           />
-                          {buscando && <p className="text-xs text-[#DA291C] animate-pulse">Buscando...</p>}
+                          {buscando && <p className="text-xs text-brand animate-pulse">Buscando...</p>}
                           
                           {resultadosBusqueda.length > 0 && (
                             <ul className="max-h-32 overflow-y-auto text-xs divide-y divide-[#DADADA]/60 border border-[#DADADA] rounded">
                               {resultadosBusqueda.map((alumno) => (
                                 <li
                                   key={alumno.rut}
-                                  className="py-1.5 px-2 hover:bg-[#DA291C]/8 cursor-pointer flex justify-between items-center transition-colors"
+                                  className="py-1.5 px-2 hover:bg-brand/8 cursor-pointer flex justify-between items-center transition-colors"
                                   onClick={() => {
                                     handleCorregirRut(originalIndex, alumno.rut);
                                     setBusquedaAlumno('');
@@ -459,10 +459,10 @@ export const EscanearPrueba: React.FC<{
                                   }}
                                 >
                                   <div className="flex flex-col">
-                                    <span className="font-semibold text-[#3D3935]">{alumno.nombre} {alumno.apellido}</span>
-                                    <span className="text-[10px] text-[#3D3935]/60">{alumno.carrera}</span>
+                                    <span className="font-semibold text-brand-secondary">{alumno.nombre} {alumno.apellido}</span>
+                                    <span className="text-[10px] text-brand-secondary/60">{alumno.carrera}</span>
                                   </div>
-                                  <span className="text-[#3D3935] font-mono bg-[#F5F5F5] px-1.5 py-0.5 rounded">{alumno.rut}</span>
+                                  <span className="text-brand-secondary font-mono bg-[#F5F5F5] px-1.5 py-0.5 rounded">{alumno.rut}</span>
                                 </li>
                               ))}
                             </ul>
@@ -552,7 +552,7 @@ export const EscanearPrueba: React.FC<{
         <div className="flex-1 overflow-hidden flex flex-col md:flex-row p-4 gap-4">
           <div className="w-full md:w-1/3 flex flex-col gap-4 shrink-0 overflow-y-auto">
             
-            <div className="border-2 border-dashed border-[#DADADA] hover:border-[#DA291C]/60 rounded-xl p-6 text-center bg-[#F5F5F5] relative flex flex-col items-center justify-center transition-colors">
+            <div className="border-2 border-dashed border-[#DADADA] hover:border-brand/60 rounded-xl p-6 text-center bg-[#F5F5F5] relative flex flex-col items-center justify-center transition-colors">
               <input 
                 type="file" 
                 accept="image/*,.zip" 
@@ -560,23 +560,23 @@ export const EscanearPrueba: React.FC<{
                 onChange={handleFileChange} 
                 className="absolute inset-0 opacity-0 cursor-pointer" 
               />
-              <Layers className="w-10 h-10 text-[#DA291C] mb-2" />
-              <p className="font-bold text-[#3D3935] text-sm">Subir imágenes o un ZIP</p>
-              <p className="text-[11px] text-[#3D3935]/70 mt-1">Puedes seleccionar varias fotos o un archivo .zip con todas.</p>
+              <Layers className="w-10 h-10 text-brand mb-2" />
+              <p className="font-bold text-brand-secondary text-sm">Subir imágenes o un ZIP</p>
+              <p className="text-[11px] text-brand-secondary/70 mt-1">Puedes seleccionar varias fotos o un archivo .zip con todas.</p>
             </div>
 
             {isUnzipping && (
-              <div className="text-center text-sm text-[#DA291C] font-medium animate-pulse">
+              <div className="text-center text-sm text-brand font-medium animate-pulse">
                 Descomprimiendo archivos...
               </div>
             )}
 
             {files.length > 0 && (
               <div className="bg-white p-3 rounded-xl border border-[#DADADA] flex items-center justify-between">
-                <span className="text-xs font-bold text-[#3D3935]">
+                <span className="text-xs font-bold text-brand-secondary">
                   {files.length} hojas cargadas
                 </span>
-                <button onClick={() => { setFiles([]); setPreviewUrl(null); setLoteProcesado([]); }} className="text-xs text-[#DA291C] hover:text-[#B82116] font-semibold cursor-pointer">
+                <button onClick={() => { setFiles([]); setPreviewUrl(null); setLoteProcesado([]); }} className="text-xs text-brand hover:text-brand-hover font-semibold cursor-pointer">
                   Limpiar
                 </button>
               </div>
@@ -588,15 +588,15 @@ export const EscanearPrueba: React.FC<{
               </div>
             )}
 
-            <button onClick={procesarLoteCompleto} disabled={files.length === 0 || isProcessing || !cvLoaded} className="w-full bg-[#DA291C] hover:bg-[#B82116] text-white py-3 rounded-lg font-bold disabled:opacity-50 cursor-pointer transition-colors">
+            <button onClick={procesarLoteCompleto} disabled={files.length === 0 || isProcessing || !cvLoaded} className="w-full bg-brand hover:bg-brand-hover text-white py-3 rounded-lg font-bold disabled:opacity-50 cursor-pointer transition-colors">
               {!cvLoaded ? 'Cargando OpenCV...' : isProcessing ? 'Procesando lote...' : 'Procesar Lote Completo'}
             </button>
 
-            {debugMsg && <div className="bg-[#F5F5F5] text-[#3D3935] p-2 text-xs rounded border border-[#DADADA] font-mono">{debugMsg}</div>}
+            {debugMsg && <div className="bg-[#F5F5F5] text-brand-secondary p-2 text-xs rounded border border-[#DADADA] font-mono">{debugMsg}</div>}
 
           </div>
 
-          <div className="w-full md:w-2/3 border border-[#DADADA] rounded-xl bg-[#3D3935] relative overflow-auto flex justify-center items-start">
+          <div className="w-full md:w-2/3 border border-[#DADADA] rounded-xl bg-brand-secondary relative overflow-auto flex justify-center items-start">
             <canvas ref={canvasRef} className="max-w-full" style={{ maxHeight: '80vh' }} />
             {isProcessing && <div className="absolute inset-0 bg-black/60 text-white flex items-center justify-center font-bold">Procesando {currentIndex + 1} de {files.length}...</div>}
           </div>
@@ -610,10 +610,10 @@ export const EscanearPrueba: React.FC<{
           onClick={() => setHojaParaZoom(null)}
         >
           <div 
-            className="relative max-w-5xl w-full max-h-[90vh] bg-[#3D3935] rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            className="relative max-w-5xl w-full max-h-[90vh] bg-brand-secondary rounded-2xl overflow-hidden shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 py-3 bg-[#3D3935] border-b border-white/15 text-white shrink-0">
+            <div className="flex items-center justify-between px-4 py-3 bg-brand-secondary border-b border-white/15 text-white shrink-0">
               <div>
                 <h3 className="font-bold text-sm">Revisión de Imagen</h3>
                 <p className="text-xs text-white/65">Archivo: {hojaParaZoom.file.name}</p>

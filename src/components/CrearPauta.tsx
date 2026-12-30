@@ -150,21 +150,21 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#DADADA]">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#DA291C]/10 flex items-center justify-center text-[#DA291C]">
+          <div className="w-10 h-10 rounded-xl bg-brand/10 flex items-center justify-center text-brand">
             <GraduationCap className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-[#3D3935]">Pauta y Configuración</h3>
-            <p className="text-xs text-[#3D3935]/70">
-              {pruebaData?.nombre} · {cantidadPreguntas} preguntas · Puntaje total Forma {formaActiva}: <span className="font-bold text-[#3D3935]">{puntajeTotalForma} pts</span>
+            <h3 className="text-base font-bold text-brand-secondary">Pauta y Configuración</h3>
+            <p className="text-xs text-brand-secondary/70">
+              {pruebaData?.nombre} · {cantidadPreguntas} preguntas · Puntaje total Forma {formaActiva}: <span className="font-bold text-brand-secondary">{puntajeTotalForma} pts</span>
             </p>
           </div>
         </div>
         <div className="flex gap-2">
-          <button onClick={handleLlenarDemo} className="text-xs px-3 py-1.5 bg-[#3D3935]/8 text-[#3D3935] rounded-lg font-medium flex items-center gap-1 hover:bg-[#3D3935]/15 transition-colors cursor-pointer">
-            <Sparkles className="w-3.5 h-3.5 text-[#DA291C]" /> Rellenar Demo
+          <button onClick={handleLlenarDemo} className="text-xs px-3 py-1.5 bg-brand-secondary/8 text-brand-secondary rounded-lg font-medium flex items-center gap-1 hover:bg-brand-secondary/15 transition-colors cursor-pointer">
+            <Sparkles className="w-3.5 h-3.5 text-brand" /> Rellenar Demo
           </button>
-          <button onClick={handleLimpiarForma} className="text-xs px-3 py-1.5 bg-[#F5F5F5] text-[#3D3935]/80 border border-[#DADADA] rounded-lg font-medium flex items-center gap-1 hover:bg-[#EAEAEA] transition-colors cursor-pointer">
+          <button onClick={handleLimpiarForma} className="text-xs px-3 py-1.5 bg-[#F5F5F5] text-brand-secondary/80 border border-[#DADADA] rounded-lg font-medium flex items-center gap-1 hover:bg-[#EAEAEA] transition-colors cursor-pointer">
             <RotateCcw className="w-3.5 h-3.5" /> Limpiar Forma
           </button>
         </div>
@@ -173,8 +173,8 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {cantidadFormas > 1 && (
           <div className="bg-[#F5F5F5] p-4 rounded-xl border border-[#DADADA]">
-            <label className="block text-xs font-bold text-[#3D3935] mb-2 flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-[#3D3935]/60" /> Editando Pauta para Forma:
+            <label className="block text-xs font-bold text-brand-secondary mb-2 flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-brand-secondary/60" /> Editando Pauta para Forma:
             </label>
             <div className="flex gap-2">
               {formasDisponibles.map((forma) => (
@@ -182,7 +182,7 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
                   key={forma}
                   onClick={() => setFormaActiva(forma)}
                   className={`px-4 py-2 rounded-lg text-sm font-bold transition-all border cursor-pointer ${
-                    formaActiva === forma ? 'bg-[#DA291C] text-white border-[#DA291C]' : 'bg-white text-[#3D3935] border-[#DADADA] hover:bg-[#EAEAEA]'
+                    formaActiva === forma ? 'bg-brand text-white border-brand' : 'bg-white text-brand-secondary border-[#DADADA] hover:bg-[#EAEAEA]'
                   }`}
                 >
                   Forma {forma}
@@ -194,17 +194,17 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
 
         <div className="bg-[#F5F5F5] p-4 rounded-xl border border-[#DADADA]">
           <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-bold text-[#3D3935] flex items-center gap-1.5">
-              <Sliders className="w-4 h-4 text-[#3D3935]/60" /> Nivel de Exigencia
+            <label className="text-xs font-bold text-brand-secondary flex items-center gap-1.5">
+              <Sliders className="w-4 h-4 text-brand-secondary/60" /> Nivel de Exigencia
             </label>
-            <span className="text-xs font-mono font-bold text-[#DA291C] bg-white px-2 py-0.5 rounded border border-[#DADADA]">
+            <span className="text-xs font-mono font-bold text-brand bg-white px-2 py-0.5 rounded border border-[#DADADA]">
               {nivelExigencia}%
             </span>
           </div>
           <input
             type="range" min={10} max={90} step={5} value={nivelExigencia}
             onChange={(e) => setNivelExigencia(parseInt(e.target.value))}
-            className="w-full accent-[#DA291C] cursor-pointer h-2 bg-[#DADADA] rounded-lg"
+            className="w-full accent-brand cursor-pointer h-2 bg-[#DADADA] rounded-lg"
           />
         </div>
       </div>
@@ -220,7 +220,7 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
             <div key={preguntaNum} className={`p-3 rounded-xl border flex flex-col gap-3 ${
               config.anulada ? 'bg-[#EAEAEA] border-[#DADADA] opacity-75' :
               config.tipo === 'desarrollo' ? 'bg-purple-50 border-purple-200' :
-              respuestaSeleccionada ? 'bg-[#DA291C]/5 border-[#DA291C]/35' : 'bg-white border-[#DADADA]'
+              respuestaSeleccionada ? 'bg-brand/5 border-brand/35' : 'bg-white border-[#DADADA]'
             }`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -228,25 +228,25 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
                     config.tipo === 'desarrollo'
                       ? 'bg-purple-700 text-white'
                       : respuestaSeleccionada
-                      ? 'bg-[#DA291C] text-white'
-                      : 'bg-[#F5F5F5] text-[#3D3935] border border-[#DADADA]'
+                      ? 'bg-brand text-white'
+                      : 'bg-[#F5F5F5] text-brand-secondary border border-[#DADADA]'
                   }`}>
                     {preguntaNum < 10 ? `0${preguntaNum}` : preguntaNum}
                   </span>
-                  {config.anulada && <span className="text-[10px] font-bold text-[#3D3935]/70 bg-[#DADADA] px-2 py-0.5 rounded">ANULADA</span>}
+                  {config.anulada && <span className="text-[10px] font-bold text-brand-secondary/70 bg-[#DADADA] px-2 py-0.5 rounded">ANULADA</span>}
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="flex items-center gap-1 cursor-pointer text-xs text-[#3D3935]/80" title="Anular Pregunta">
-                    <input type="checkbox" checked={config.anulada} onChange={(e) => updatePregunta(preguntaNum, { anulada: e.target.checked })} className="accent-[#DA291C]" />
+                  <label className="flex items-center gap-1 cursor-pointer text-xs text-brand-secondary/80" title="Anular Pregunta">
+                    <input type="checkbox" checked={config.anulada} onChange={(e) => updatePregunta(preguntaNum, { anulada: e.target.checked })} className="accent-brand" />
                     Anular
                   </label>
-                  <label className="flex items-center gap-1 cursor-pointer text-xs text-[#3D3935]/80" title="Pregunta de Desarrollo">
+                  <label className="flex items-center gap-1 cursor-pointer text-xs text-brand-secondary/80" title="Pregunta de Desarrollo">
                     <input type="checkbox" checked={config.tipo === 'desarrollo'} onChange={(e) => updatePregunta(preguntaNum, { tipo: e.target.checked ? 'desarrollo' : 'seleccion' })} className="accent-purple-600" />
                     Desarrollo
                   </label>
                   <div className="flex items-center gap-1.5 border-l pl-2.5 border-[#DADADA]" title="Puntaje máximo asignado a esta pregunta">
-                    <span className={`text-xs font-medium ${config.tipo === 'desarrollo' ? 'text-purple-700' : 'text-[#3D3935]/80'}`}>
+                    <span className={`text-xs font-medium ${config.tipo === 'desarrollo' ? 'text-purple-700' : 'text-brand-secondary/80'}`}>
                       Puntaje máximo:
                     </span>
                     <input 
@@ -268,7 +268,7 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
                           updatePregunta(preguntaNum, { puntos: 1 });
                         }
                       }}
-                      className="w-16 text-center text-xs font-bold border border-[#DADADA] rounded px-1.5 py-0.5 bg-white text-[#3D3935] focus:outline-none focus:border-[#DA291C] disabled:bg-[#EAEAEA] disabled:text-[#3D3935]/40"
+                      className="w-16 text-center text-xs font-bold border border-[#DADADA] rounded px-1.5 py-0.5 bg-white text-brand-secondary focus:outline-none focus:border-brand disabled:bg-[#EAEAEA] disabled:text-brand-secondary/40"
                     />
                   </div>
                 </div>
@@ -283,8 +283,8 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
                       onClick={() => handleSelectAlternative(preguntaNum, alt)}
                       className={`w-8 h-8 rounded-full text-xs font-bold transition-all flex items-center justify-center cursor-pointer ${
                         respuestaSeleccionada === alt
-                          ? 'bg-[#DA291C] text-white shadow-md ring-2 ring-[#DA291C]/30 scale-105'
-                          : 'bg-[#F5F5F5] text-[#3D3935] hover:bg-[#EAEAEA] border border-[#DADADA]'
+                          ? 'bg-brand text-white shadow-md ring-2 ring-brand/30 scale-105'
+                          : 'bg-[#F5F5F5] text-brand-secondary hover:bg-[#EAEAEA] border border-[#DADADA]'
                       }`}
                     >
                       {alt}
@@ -302,8 +302,8 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
       </div>
 
       {saveError && (
-        <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-[#DA291C]/10 border border-[#DA291C]/30 text-[#DA291C] text-xs font-medium">
-          <AlertCircle className="w-4 h-4 shrink-0 text-[#DA291C]" />
+        <div role="alert" className="flex items-center gap-2 p-3 rounded-xl bg-brand/10 border border-brand/30 text-brand text-xs font-medium">
+          <AlertCircle className="w-4 h-4 shrink-0 text-brand" />
           <span>{saveError}</span>
         </div>
       )}
@@ -313,7 +313,7 @@ export const CrearPauta: React.FC<CrearPautaProps> = ({ pruebaData, onPautaGuard
           onClick={handleGuardarTodo}
           disabled={isSaving}
           className={`px-6 py-2.5 rounded-xl text-sm font-bold text-white shadow-md transition-all inline-flex items-center gap-2 cursor-pointer ${
-            savedSuccess ? 'bg-emerald-600' : 'bg-[#DA291C] hover:bg-[#B82116]'
+            savedSuccess ? 'bg-emerald-600' : 'bg-brand hover:bg-brand-hover'
           }`}
         >
           {isSaving ? 'Guardando...' : savedSuccess ? <><CheckCircle2 className="w-4 h-4"/> ¡Guardado!</> : <><CheckCircle2 className="w-4 h-4"/> Guardar Pauta y Configuración</>}

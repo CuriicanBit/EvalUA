@@ -70,20 +70,20 @@ export const TestDashboard: React.FC<TestDashboardProps> = ({ pruebaData, onBack
       <div className="bg-white rounded-2xl border border-[#DADADA] shadow-xs p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
-            <button onClick={onBack} className="p-2.5 text-[#3D3935]/70 hover:text-[#3D3935] hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer border border-[#DADADA]">
+            <button onClick={onBack} className="p-2.5 text-brand-secondary/70 hover:text-brand-secondary hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer border border-[#DADADA]">
               <ArrowLeft className="w-5 h-5" />
             </button>
             <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-[#DA291C] bg-[#DA291C]/10 px-2 py-0.5 rounded-md border border-[#DA291C]/20">
+              <span className="text-xs font-bold uppercase tracking-wider text-brand bg-brand/10 px-2 py-0.5 rounded-md border border-brand/20">
                 {pruebaLocal.asignatura_nombre || 'Asignatura'}
               </span>
-              <h1 className="text-xl sm:text-2xl font-bold text-[#3D3935] tracking-tight mt-1">
+              <h1 className="text-xl sm:text-2xl font-bold text-brand-secondary tracking-tight mt-1">
                 {pruebaLocal.nombre}
               </h1>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F5F5F5] text-[#3D3935] border border-[#DADADA]">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#F5F5F5] text-brand-secondary border border-[#DADADA]">
               {pruebaLocal.cantidad_preguntas} Preguntas · {pruebaLocal.cantidad_alternativas} Alternativas
             </span>
           </div>
@@ -100,11 +100,11 @@ export const TestDashboard: React.FC<TestDashboardProps> = ({ pruebaData, onBack
                   title={mostrarAlertaPauta ? pautaStatus.mensaje : undefined}
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     activeTab === tab.id
-                      ? 'bg-[#DA291C] text-white shadow-md shadow-[#DA291C]/20'
-                      : 'text-[#3D3935]/80 hover:text-[#3D3935] hover:bg-[#F5F5F5]'
+                      ? 'bg-brand text-white shadow-md shadow-brand/20'
+                      : 'text-brand-secondary/80 hover:text-brand-secondary hover:bg-[#F5F5F5]'
                   }`}
                 >
-                  <tab.icon className={`w-4 h-4 ${activeTab === tab.id ? 'text-white' : 'text-[#3D3935]/50'}`} />
+                  <tab.icon className={`w-4 h-4 ${activeTab === tab.id ? 'text-white' : 'text-brand-secondary/50'}`} />
                   <span>{tab.label}</span>
                   {mostrarAlertaPauta && (
                     <span

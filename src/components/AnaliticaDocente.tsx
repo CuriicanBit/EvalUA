@@ -138,7 +138,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
       {/* Encabezado */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DADADA]">
         <div>
-          <h1 className="text-2xl font-bold text-[#3D3935] tracking-tight">
+          <h1 className="text-2xl font-bold text-brand-secondary tracking-tight">
             Analítica Global del Docente
           </h1>
           <p className="text-xs sm:text-sm text-[#6E6A66] mt-0.5">
@@ -150,7 +150,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
           <button
             type="button"
             onClick={handleResetFiltros}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#3D3935] bg-white hover:bg-[#F5F5F5] border border-[#DADADA] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-secondary bg-white hover:bg-[#F5F5F5] border border-[#DADADA] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Limpiar Filtros</span>
@@ -159,7 +159,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             type="button"
             onClick={fetchEstadisticas}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#DA291C] hover:bg-[#B82116] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-brand hover:bg-brand-hover rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>Actualizar</span>
@@ -169,8 +169,8 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
 
       {/* Barra de Filtros Globales */}
       <div className="bg-white rounded-2xl border border-[#DADADA] p-4">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#3D3935] mb-3">
-          <Filter className="w-3.5 h-3.5 text-[#DA291C]" />
+        <div className="flex items-center gap-2 text-xs font-semibold text-brand-secondary mb-3">
+          <Filter className="w-3.5 h-3.5 text-brand" />
           <span>Filtros Globales</span>
         </div>
 
@@ -188,7 +188,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
               <select
                 value={docenteId}
                 onChange={(e) => setDocenteId(e.target.value)}
-                className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-[#3D3935] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C]"
+                className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-brand-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
               >
                 <option value="all">Todos los docentes</option>
                 {(data?.filtros_disponibles?.docentes || []).map((d) => (
@@ -205,7 +205,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             <select
               value={asignaturaId}
               onChange={(e) => setAsignaturaId(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-[#3D3935] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C]"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-brand-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
             >
               <option value="all">Todas las asignaturas</option>
               {(data?.filtros_disponibles?.asignaturas || []).map((a) => (
@@ -221,7 +221,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             <select
               value={cursoId}
               onChange={(e) => setCursoId(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-[#3D3935] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C]"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-brand-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
             >
               <option value="all">Todos los cursos</option>
               {(data?.filtros_disponibles?.cursos || []).map((c) => (
@@ -238,7 +238,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
               type="date"
               value={fechaInicio}
               onChange={(e) => setFechaInicio(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-[#3D3935] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C]"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-brand-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
             />
           </div>
 
@@ -248,16 +248,16 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
               type="date"
               value={fechaFin}
               onChange={(e) => setFechaFin(e.target.value)}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-[#3D3935] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C]"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl text-brand-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand"
             />
           </div>
         </div>
       </div>
 
       {error && (
-        <div className="bg-white rounded-2xl border border-[#DA291C]/30 p-6 text-center space-y-2">
-          <AlertCircle className="w-7 h-7 text-[#DA291C] mx-auto" />
-          <p className="text-sm font-semibold text-[#3D3935]">{error}</p>
+        <div className="bg-white rounded-2xl border border-brand/30 p-6 text-center space-y-2">
+          <AlertCircle className="w-7 h-7 text-brand mx-auto" />
+          <p className="text-sm font-semibold text-brand-secondary">{error}</p>
         </div>
       )}
 
@@ -282,7 +282,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                 <p className="text-xs font-medium text-[#6E6A66]">Pruebas Aplicadas</p>
                 <ClipboardCheck className="w-4 h-4 text-[#6E6A66]" />
               </div>
-              <p className="text-2xl font-bold text-[#3D3935] mt-2 font-mono tabular-nums">
+              <p className="text-2xl font-bold text-brand-secondary mt-2 font-mono tabular-nums">
                 {data.metricas_gestion.total_pruebas}
               </p>
               <p className="text-xs text-[#6E6A66]/80 mt-1">Evaluaciones en el periodo</p>
@@ -291,9 +291,9 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             <div className="bg-white rounded-2xl border border-[#DADADA] p-5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-medium text-[#6E6A66]">Hojas Procesadas</p>
-                <FileCheck2 className="w-4 h-4 text-[#DA291C]" />
+                <FileCheck2 className="w-4 h-4 text-brand" />
               </div>
-              <p className="text-2xl font-bold text-[#DA291C] mt-2 font-mono tabular-nums">
+              <p className="text-2xl font-bold text-brand mt-2 font-mono tabular-nums">
                 {data.metricas_gestion.total_hojas}
               </p>
               <p className="text-xs text-[#6E6A66]/80 mt-1">Lecturas OMR registradas</p>
@@ -304,7 +304,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                 <p className="text-xs font-medium text-[#6E6A66]">Promedio General</p>
                 <GraduationCap className="w-4 h-4 text-[#6E6A66]" />
               </div>
-              <p className={`text-2xl font-bold mt-2 font-mono tabular-nums ${data.metricas_gestion.promedio_general >= 4.0 ? 'text-[#3D3935]' : 'text-[#DA291C]'}`}>
+              <p className={`text-2xl font-bold mt-2 font-mono tabular-nums ${data.metricas_gestion.promedio_general >= 4.0 ? 'text-brand-secondary' : 'text-brand'}`}>
                 {data.metricas_gestion.promedio_general.toFixed(2)}
               </p>
               <p className="text-xs text-[#6E6A66]/80 mt-1">Escala chilena 1.0 - 7.0</p>
@@ -327,7 +327,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             {/* Gráfico de Líneas: Evolución Temporal */}
             <div className="bg-white rounded-2xl border border-[#DADADA] p-6 flex flex-col">
               <div className="mb-4">
-                <h3 className="text-base font-bold text-[#3D3935]">Evolución Temporal de Notas</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Evolución Temporal de Notas</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   Tendencia del promedio obtenido en cada evaluación aplicada
                 </p>
@@ -355,7 +355,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                         axisLine={false}
                         tickLine={false}
                       />
-                      <ReferenceLine y={4.0} stroke="#3D3935" strokeDasharray="4 4" label={{ value: '4.0', position: 'right', fill: '#3D3935', fontSize: 11 }} />
+                      <ReferenceLine y={4.0} stroke="var(--brand-secondary)" strokeDasharray="4 4" label={{ value: '4.0', position: 'right', fill: 'var(--brand-secondary)', fontSize: 11 }} />
                       <Tooltip
                         contentStyle={{ borderRadius: '10px', border: '1px solid #DADADA', fontSize: '12px' }}
                         formatter={(val: any, _name: any, props: any) => [
@@ -366,10 +366,10 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                       <Line
                         type="monotone"
                         dataKey="promedio_notas"
-                        stroke="#DA291C"
+                        stroke="var(--brand-primary)"
                         strokeWidth={2.5}
-                        dot={{ r: 4, fill: '#DA291C', strokeWidth: 2, stroke: '#FFFFFF' }}
-                        activeDot={{ r: 6, fill: '#3D3935' }}
+                        dot={{ r: 4, fill: 'var(--brand-primary)', strokeWidth: 2, stroke: '#FFFFFF' }}
+                        activeDot={{ r: 6, fill: 'var(--brand-secondary)' }}
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -380,7 +380,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             {/* Gráfico Comparativo: Ranking de Cursos */}
             <div className="bg-white rounded-2xl border border-[#DADADA] p-6 flex flex-col">
               <div className="mb-4">
-                <h3 className="text-base font-bold text-[#3D3935]">Ranking de Cursos</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Ranking de Cursos</h3>
                 <p className="text-xs text-[#6E6A66] mt-0.5">
                   Comparativa de promedio de notas y tasa de aprobación por curso o asignatura
                 </p>
@@ -433,12 +433,12 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
           {data.ranking_cursos.length > 0 && (
             <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
               <div className="px-6 py-4 border-b border-[#DADADA]">
-                <h3 className="text-base font-bold text-[#3D3935]">Detalle Comparativo por Curso</h3>
+                <h3 className="text-base font-bold text-brand-secondary">Detalle Comparativo por Curso</h3>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-[#3D3935]">
+                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-brand-secondary">
                       <th className="py-3 px-6">Posición</th>
                       <th className="py-3 px-6">Curso / Asignatura</th>
                       <th className="py-3 px-4 text-center">Año</th>
@@ -452,14 +452,14 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                     {data.ranking_cursos.map((curso, idx) => (
                       <tr key={curso.curso_id} className="hover:bg-[#F5F5F5]/70 transition-colors">
                         <td className="py-3 px-6 font-mono text-xs text-[#6E6A66] tabular-nums">#{idx + 1}</td>
-                        <td className="py-3 px-6 font-semibold text-[#3D3935]">{curso.curso_nombre}</td>
+                        <td className="py-3 px-6 font-semibold text-brand-secondary">{curso.curso_nombre}</td>
                         <td className="py-3 px-4 text-center font-mono text-xs text-[#6E6A66]">{curso.anio_academico}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#3D3935]">{curso.total_pruebas}</td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#3D3935]">{curso.total_hojas}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-brand-secondary">{curso.total_pruebas}</td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-brand-secondary">{curso.total_hojas}</td>
                         <td className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${curso.promedio_notas >= 4.0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                           {curso.promedio_notas.toFixed(2)}
                         </td>
-                        <td className="py-3 px-6 text-right font-mono tabular-nums font-semibold text-[#3D3935]">
+                        <td className="py-3 px-6 text-right font-mono tabular-nums font-semibold text-brand-secondary">
                           {curso.tasa_aprobacion.toFixed(1)}%
                         </td>
                       </tr>
@@ -476,7 +476,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
               <div className="px-6 py-4 border-b border-[#DADADA] flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-bold text-[#3D3935]">Top 10 Mejores Promedios</h3>
+                  <h3 className="text-base font-bold text-brand-secondary">Top 10 Mejores Promedios</h3>
                   <p className="text-xs text-[#6E6A66] mt-0.5">Estudiantes con mayor rendimiento acumulado</p>
                 </div>
                 <Award className="w-5 h-5 text-emerald-600" />
@@ -484,7 +484,7 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-[#3D3935]">
+                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-brand-secondary">
                       <th className="py-3 px-4">#</th>
                       <th className="py-3 px-4">RUT</th>
                       <th className="py-3 px-4">Estudiante</th>
@@ -503,9 +503,9 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                       data.alumnos_destacados.map((al, idx) => (
                         <tr key={al.rut} className="hover:bg-[#F5F5F5]/70">
                           <td className="py-2.5 px-4 font-mono text-xs text-[#6E6A66] tabular-nums">{idx + 1}</td>
-                          <td className="py-2.5 px-4 font-mono text-xs text-[#3D3935] tabular-nums">{al.rut}</td>
+                          <td className="py-2.5 px-4 font-mono text-xs text-brand-secondary tabular-nums">{al.rut}</td>
                           <td className="py-2.5 px-4">
-                            <div className="font-medium text-[#3D3935]">{al.nombre_completo}</div>
+                            <div className="font-medium text-brand-secondary">{al.nombre_completo}</div>
                             <div className="text-xs text-[#6E6A66]/80">{al.curso_nombre}</div>
                           </td>
                           <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#6E6A66]">
@@ -526,15 +526,15 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
             <div className="bg-white rounded-2xl border border-[#DADADA] overflow-hidden">
               <div className="px-6 py-4 border-b border-[#DADADA] flex items-center justify-between">
                 <div>
-                  <h3 className="text-base font-bold text-[#3D3935]">Alumnos en Riesgo Académico</h3>
+                  <h3 className="text-base font-bold text-brand-secondary">Alumnos en Riesgo Académico</h3>
                   <p className="text-xs text-[#6E6A66] mt-0.5">Estudiantes con promedio inferior a 4.0</p>
                 </div>
-                <AlertTriangle className="w-5 h-5 text-[#DA291C]" />
+                <AlertTriangle className="w-5 h-5 text-brand" />
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-[#3D3935]">
+                    <tr className="bg-[#F5F5F5] border-b border-[#DADADA] text-xs font-semibold text-brand-secondary">
                       <th className="py-3 px-4">RUT</th>
                       <th className="py-3 px-4">Estudiante</th>
                       <th className="py-3 px-4 text-right">Pruebas</th>
@@ -552,9 +552,9 @@ export const AnaliticaDocente: React.FC<AnaliticaDocenteProps> = ({ docenteIdDef
                     ) : (
                       data.alumnos_en_riesgo.map((al) => (
                         <tr key={al.rut} className="hover:bg-rose-50/40">
-                          <td className="py-2.5 px-4 font-mono text-xs text-[#3D3935] tabular-nums">{al.rut}</td>
+                          <td className="py-2.5 px-4 font-mono text-xs text-brand-secondary tabular-nums">{al.rut}</td>
                           <td className="py-2.5 px-4">
-                            <div className="font-medium text-[#3D3935]">{al.nombre_completo}</div>
+                            <div className="font-medium text-brand-secondary">{al.nombre_completo}</div>
                             <div className="text-xs text-[#6E6A66]/80">{al.curso_nombre}</div>
                           </td>
                           <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#6E6A66]">

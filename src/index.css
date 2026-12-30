@@ -1,20 +1,35 @@
 @import "tailwindcss";
 
+:root {
+  --brand-primary: #DA291C;
+  --brand-primary-hover: #B82116;
+  --brand-secondary: #3D3935;
+  --brand-canvas: #F3F3F3;
+}
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-ua-red: #DA291C;
-  --color-ua-red-hover: #B82116;
-  --color-ua-charcoal: #3D3935;
+  --color-ua-red: var(--brand-primary);
+  --color-ua-red-hover: var(--brand-primary-hover);
+  --color-ua-charcoal: var(--brand-secondary);
   --color-ua-gray: #DADADA;
-  --color-ua-canvas: #F3F3F3;
+  --color-ua-canvas: var(--brand-canvas);
+  --color-brand: var(--brand-primary);
+  --color-brand-hover: var(--brand-primary-hover);
+  --color-brand-secondary: var(--brand-secondary);
+  --color-brand-canvas: var(--brand-canvas);
 }
 
 @layer base {
   body {
-    background-color: #F3F3F3;
-    color: #3D3935;
+    background-color: var(--brand-canvas);
+    color: var(--brand-secondary);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

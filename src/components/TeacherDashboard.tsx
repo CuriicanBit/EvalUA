@@ -22,13 +22,17 @@ import {
   BarChart3,
   AlertTriangle,
   LogOut,
+  Building2,
 } from 'lucide-react';
 import { TestDashboard } from './TestDashboard';
 import { AdminPanel } from './AdminPanel';
 import { AnaliticaDocente } from './AnaliticaDocente';
+import { SuperAdminConsole } from './SuperAdminConsole';
 import { evaluarEstadoPauta } from '../utils/pautaStatus';
-import { authFetch } from '../utils/authFetch';
+import { authFetch, setActiveInstanceOverride } from '../utils/authFetch';
+import { useTenant } from '../context/TenantContext';
 import type { UsuarioSesion } from '../App';
+import type { InstanciaPublica } from '../types';
 
 // Tipos para la jerarquía de navegación
 export type DashboardView = 'asignaturas' | 'pruebas' | 'test-panel' | 'analitica-global';
@@ -49,19 +53,11 @@ export interface PruebaItem {
   pautaRespuestas?: Record<number, string>;
 }
 
-// Bandas superiores institucionales para tarjetas de asignaturas
-const ASIGNATURA_GRADIENTS = [
-  'from-[#DA291C] to-[#B82116]',
-  'from-[#3D3935] to-[#524D47]',
+// Bandas superiores institucionales dinámicas para tarjetas de asignaturas
+const ASIGNATURA_BAR_CLASSES = [
+  'bg-brand',
+  'bg-brand-secondary',
 ];
-
-const ROLE_DISPLAY: Record<string, string> = {
-  admin: 'Administrador',
-  decano: 'Decano',
-  jefe_carrera: 'Jefe de Carrera',
-  director: 'Director de Carrera',
-  docente: 'Docente',
-};
 
 interface TeacherDashboardProps {
   usuario?: UsuarioSesion;
@@ -69,9 +65,17 @@ interface TeacherDashboardProps {
 }
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onLogout }) => {
-  const isAdmin = usuario?.rol === 'admin';
-  const isSupervisor = usuario?.rol !== 'docente';
-  const cacheKey = `pruebasDB_cache_${usuario?.id || 'anon'}`;
+  const { instancia, setInstancia, terminologia } = useTenant();
+  const isSuperAdmin = Boolean(usuario?.es_super_admin);
+  const isAdmin = usuario?.rol === 'admin' || isSuperAdmin;
+  const isSupervisor = usuario?.rol !== 'docente' || isSuperAdmin;
+  const activeInstanceId = instancia?.id || usuario?.instancia_id || 'default';
+  const isDefaultInstance = !instancia || instancia.es_default;
+  const appName = instancia?.nombre_app || 'EvalUA';
+  const instName = instancia?.nombre || 'Universidad Autónoma de Chile';
+  const subtitle = instancia?.subtitulo || 'Evaluación y lectura automática.';
+  const ROLE_DISPLAY = terminologia.roles;
+  const cacheKey = `pruebasDB_cache_${usuario?.id || 'anon'}_${activeInstanceId}`;
 
   // ========================================================
   // 1. ESTADOS DE NAVEGACIÓN JERÁRQUICA
@@ -96,6 +100,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   // Estado para modal "Nueva Prueba"
   const [isNuevaPruebaModalOpen, setIsNuevaPruebaModalOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [isSuperAdminOpen, setIsSuperAdminOpen] = useState(false);
+  const [dismissedAlertInstId, setDismissedAlertInstId] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState(false);
+  const [createPruebaError, setCreatePruebaError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [nombrePruebaNueva, setNombrePruebaNueva] = useState('');
   const [asignaturaNuevaId, setAsignaturaNuevaId] = useState<string>('');
@@ -177,9 +185,29 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   };
 
   useEffect(() => {
+    setLogoError(false);
+  }, [instancia?.logo_url]);
+
+  useEffect(() => {
     fetchPruebas();
     fetchCatalogos();
-  }, [usuario?.id]);
+  }, [usuario?.id, activeInstanceId]);
+
+  const handleEnterInstance = (target: InstanciaPublica) => {
+    setActiveInstanceOverride(target.id);
+    setInstancia(target);
+    setIsSuperAdminOpen(false);
+    setIsAdminOpen(false);
+    setView('asignaturas');
+    setSelectedAsignatura(null);
+    setSelectedPrueba(null);
+    setDocenteFiltro('all');
+    setSearchTerm('');
+    setPruebasDB([]);
+    setAsignaturasCatalog([]);
+    setUsuariosCatalog([]);
+    setDismissedAlertInstId(null);
+  };
 
   // Lista de docentes visibles en las pruebas actuales (para filtros de Decano / Jefe de Carrera / Admin)
   const docentesDisponibles = useMemo(() => {
@@ -274,6 +302,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
     const parsedPreguntas = Math.max(1, Math.min(255, Number.parseInt(String(preguntasNueva), 10) || 30));
     setIsSaving(true);
+    setCreatePruebaError(null);
     try {
       const matchedCatalog = selectedCatalogAsig || asignaturasCatalog.find(
         (a) => String(a.nombre || '').trim().toLowerCase() === asigDestino.toLowerCase()
@@ -283,7 +312,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
         : null;
 
       const payload: any = {
-        nombre_docente: selectedTargetUser?.nombre_completo || usuario?.nombre || 'Docente',
+        nombre_docente: selectedTargetUser?.nombre_completo || usuario?.nombre || terminologia.docente,
         docente_id: isAdmin && docenteNuevoId ? docenteNuevoId : usuario?.id,
         asignatura_id: matchedCatalog?.id || null,
         asignatura: asigDestino,
@@ -301,7 +330,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       });
 
       if (!response.ok) {
-        throw new Error(`Error ${response.status} al crear prueba`);
+        const errJson = await response.json().catch(() => ({}));
+        throw new Error(errJson.error || `Error ${response.status} al crear prueba`);
       }
 
       const resData = await response.json();
@@ -338,9 +368,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       setIsNuevaPruebaModalOpen(false);
 
       await fetchPruebas();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error creando prueba en /api/pruebas:', err);
-      await fetchPruebas();
+      setCreatePruebaError(err?.message || 'No se pudo crear la evaluación.');
     } finally {
       setIsSaving(false);
     }
@@ -459,8 +489,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
         );
       case 'Pauta Lista':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#3D3935]/8 text-[#3D3935] border border-[#DADADA] whitespace-nowrap">
-            <Sparkles className="w-3 h-3 text-[#DA291C]" /> Pauta Lista
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-secondary/8 text-brand-secondary border border-[#DADADA] whitespace-nowrap">
+            <Sparkles className="w-3 h-3 text-brand" /> Pauta Lista
           </span>
         );
       case 'Pauta Incompleta':
@@ -479,54 +509,87 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F3F3] flex flex-col font-sans text-[#3D3935]">
+    <div className="min-h-screen bg-brand-canvas flex flex-col font-sans text-brand-secondary">
+      {/* Barra superior compacta cuando Super Admin está gestionando una instancia */}
+      {isSuperAdmin && instancia && !instancia.es_default && (
+        <div className="bg-slate-900 text-white text-xs px-4 sm:px-6 lg:px-8 py-1.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0 truncate">
+            <Building2 className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+            <span className="truncate">
+              Gestionando instancia: <strong className="font-semibold">{instancia.nombre}</strong>
+              <span className="text-slate-400"> · {terminologia.modalidadLabel}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsSuperAdminOpen(true)}
+            className="text-xs font-semibold text-white underline underline-offset-2 hover:text-slate-200 cursor-pointer shrink-0"
+          >
+            Cambiar instancia
+          </button>
+        </div>
+      )}
+
       {/* ======================================================== */}
       {/* HEADER SUPERIOR INSTITUCIONAL */}
       {/* ======================================================== */}
-      <header className="bg-white border-t-4 border-t-[#DA291C] border-b border-[#DADADA] sticky top-0 z-20 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img
-              src="/assets/aistudio/Gemini_Generated_Image_xa17yzxa17yzxa17_168ff4f6.jpeg"
-              alt="Logo Universidad Autónoma de Chile"
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 rounded-xl object-cover border border-[#DADADA] shadow-xs shrink-0"
-            />
-            <div>
-              <span className="font-extrabold text-[#3D3935] tracking-tight text-lg leading-tight block">
-                Eval<span className="text-[#DA291C]">UA</span>
+      <header className="bg-white border-t-4 border-t-brand border-b border-[#DADADA] sticky top-0 z-20 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {instancia?.logo_url && !logoError ? (
+              <img
+                src={instancia.logo_url}
+                alt={`Logo ${instName}`}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
+                className="w-10 h-10 rounded-xl object-cover border border-[#DADADA] shadow-xs shrink-0 bg-white"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-brand text-white flex items-center justify-center font-extrabold text-sm shadow-xs shrink-0">
+                {appName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <span className="font-extrabold text-brand-secondary tracking-tight text-lg leading-tight block truncate">
+                {appName === 'EvalUA' ? (
+                  <>
+                    Eval<span className="text-brand">UA</span>
+                  </>
+                ) : (
+                  appName
+                )}
               </span>
-              <span className="text-[11px] text-[#3D3935]/70 font-medium block leading-tight">
-                Evaluación y lectura automática.
+              <span className="text-[11px] text-brand-secondary/70 font-medium block leading-tight truncate">
+                {subtitle}
               </span>
             </div>
           </div>
 
           {/* Breadcrumb / Indicador de Nivel */}
-          <div className="hidden md:flex items-center gap-2 text-xs font-medium text-[#3D3935]/70">
+          <div className="hidden lg:flex items-center gap-2 text-xs font-medium text-brand-secondary/70">
             <button
               type="button"
               onClick={handleVolverAAsignaturas}
-              className={`hover:text-[#DA291C] transition-colors cursor-pointer ${
-                view === 'asignaturas' ? 'text-[#DA291C] font-bold' : ''
+              className={`hover:text-brand transition-colors cursor-pointer ${
+                view === 'asignaturas' ? 'text-brand font-bold' : ''
               }`}
             >
-              Asignaturas
+              {terminologia.asignaturas}
             </button>
             {view === 'analitica-global' && (
               <>
-                <ChevronRight className="w-3.5 h-3.5 text-[#3D3935]/40" />
-                <span className="text-[#DA291C] font-bold">Analítica Global</span>
+                <ChevronRight className="w-3.5 h-3.5 text-brand-secondary/40" />
+                <span className="text-brand font-bold">Analítica Global</span>
               </>
             )}
             {selectedAsignatura && view !== 'analitica-global' && (
               <>
-                <ChevronRight className="w-3.5 h-3.5 text-[#3D3935]/40" />
+                <ChevronRight className="w-3.5 h-3.5 text-brand-secondary/40" />
                 <button
                   type="button"
                   onClick={handleVolverAPruebas}
-                  className={`hover:text-[#DA291C] transition-colors cursor-pointer ${
-                    view === 'pruebas' ? 'text-[#DA291C] font-bold' : ''
+                  className={`hover:text-brand transition-colors cursor-pointer ${
+                    view === 'pruebas' ? 'text-brand font-bold' : ''
                   }`}
                 >
                   {selectedAsignatura}
@@ -535,15 +598,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
             )}
             {selectedPrueba && view === 'test-panel' && (
               <>
-                <ChevronRight className="w-3.5 h-3.5 text-[#3D3935]/40" />
-                <span className="text-[#3D3935] font-bold truncate max-w-[200px]">
+                <ChevronRight className="w-3.5 h-3.5 text-brand-secondary/40" />
+                <span className="text-brand-secondary font-bold truncate max-w-[180px]">
                   {selectedPrueba.nombre}
                 </span>
               </>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -555,29 +618,41 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
               }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-all border cursor-pointer whitespace-nowrap shrink-0 ${
                 view === 'analitica-global'
-                  ? 'bg-[#DA291C] text-white border-[#DA291C] shadow-xs'
-                  : 'text-[#3D3935] bg-white hover:bg-[#F5F5F5] border-[#DADADA]'
+                  ? 'bg-brand text-white border-brand shadow-xs'
+                  : 'text-brand-secondary bg-white hover:bg-[#F5F5F5] border-[#DADADA]'
               }`}
-              title="Ver Analítica Longitudinal del Docente"
+              title={`Ver Analítica Global de ${terminologia.docentes}`}
             >
-              <BarChart3 className={`w-3.5 h-3.5 ${view === 'analitica-global' ? 'text-white' : 'text-[#DA291C]'}`} />
-              <span>Analítica Global</span>
+              <BarChart3 className={`w-3.5 h-3.5 ${view === 'analitica-global' ? 'text-white' : 'text-brand'}`} />
+              <span className="hidden sm:inline">Analítica Global</span>
             </button>
+
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsSuperAdminOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-all cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                title="Gestionar instancias, marcas, cuotas y suscripciones"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Instancias</span>
+              </button>
+            )}
 
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => setIsAdminOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#3D3935] bg-[#F5F5F5] hover:bg-[#EAEAEA] rounded-xl transition-all border border-[#DADADA] cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
-                title="Administrar Usuarios, Roles y Entidades Académicas"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-secondary bg-[#F5F5F5] hover:bg-[#EAEAEA] rounded-xl transition-all border border-[#DADADA] cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+                title="Administrar Usuarios, Roles y Estructura Institucional"
               >
-                <Database className="w-3.5 h-3.5 text-[#DA291C]" />
-                <span>Administración</span>
+                <Database className="w-3.5 h-3.5 text-brand" />
+                <span className="hidden sm:inline">Administración</span>
               </button>
             )}
 
-            <div className="flex items-center gap-2.5 pl-3 border-l border-[#DADADA]">
-              <div className="w-8 h-8 rounded-full bg-[#3D3935] text-white flex items-center justify-center font-bold text-xs uppercase">
+            <div className="flex items-center gap-2 pl-2.5 border-l border-[#DADADA]">
+              <div className="w-8 h-8 rounded-full bg-brand-secondary text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
                 {(usuario?.nombre || 'US')
                   .split(/\s+/)
                   .filter(Boolean)
@@ -585,12 +660,12 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   .map((p: string) => p[0])
                   .join('')}
               </div>
-              <div className="hidden sm:block text-left">
-                <p className="text-xs font-semibold text-slate-900 leading-tight">
+              <div className="hidden md:block text-left">
+                <p className="text-xs font-semibold text-slate-900 leading-tight max-w-[140px] truncate">
                   {usuario?.nombre || 'Usuario'}
                 </p>
-                <p className="text-[10px] text-slate-500">
-                  {ROLE_DISPLAY[usuario?.rol || 'docente'] || usuario?.rol}
+                <p className="text-[10px] text-slate-500 max-w-[160px] truncate">
+                  {isSuperAdmin ? 'Super Admin' : (ROLE_DISPLAY[usuario?.rol || 'docente'] || usuario?.rol)}
                   {usuario?.carrera_nombre
                     ? ` • ${usuario.carrera_nombre}`
                     : usuario?.facultad_nombre
@@ -603,7 +678,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   type="button"
                   onClick={onLogout}
                   title="Cerrar sesión"
-                  className="ml-1 p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                  className="ml-0.5 p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -612,6 +687,49 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
           </div>
         </div>
       </header>
+
+      {/* ======================================================== */}
+      {/* ALERTA DE VENCIMIENTO DE SUSCRIPCIÓN (ADMIN / SUPERADMIN) */}
+      {/* ======================================================== */}
+      {isAdmin &&
+        instancia &&
+        dismissedAlertInstId !== instancia.id &&
+        (instancia.estado_suscripcion === 'por_vencer' ||
+          (isSuperAdmin && (instancia.estado_suscripcion === 'vencida' || instancia.estado_suscripcion === 'suspendida'))) && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8 py-2">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  {instancia.estado_suscripcion === 'suspendida'
+                    ? `La suscripción de ${instancia.nombre} está suspendida.`
+                    : instancia.estado_suscripcion === 'vencida'
+                    ? `La suscripción de ${instancia.nombre} venció el ${String(instancia.fecha_vencimiento || '').slice(0, 10)}.`
+                    : `La suscripción de ${instancia.nombre} vence en ${instancia.dias_restantes} ${instancia.dias_restantes === 1 ? 'día' : 'días'} (${String(instancia.fecha_vencimiento || '').slice(0, 10)}).`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSuperAdminOpen(true)}
+                    className="font-semibold underline underline-offset-2 text-amber-900 hover:text-amber-950 cursor-pointer"
+                  >
+                    Renovar ahora
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDismissedAlertInstId(instancia.id)}
+                  className="p-0.5 text-amber-700 hover:text-amber-950 cursor-pointer"
+                  aria-label="Cerrar alerta"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* ======================================================== */}
       {/* CUERPO PRINCIPAL SEGÚN ESTADO DE NAVEGACIÓN */}
@@ -626,19 +744,17 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
             {/* Header de la sección */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#DADADA]">
               <div>
-                <h1 className="text-2xl font-bold text-[#3D3935] tracking-tight">
+                <h1 className="text-2xl font-bold text-brand-secondary tracking-tight">
                   {isAdmin
-                    ? 'Todas las Asignaturas'
+                    ? `Todas las ${terminologia.asignaturas}`
                     : usuario?.rol === 'decano'
-                    ? `Asignaturas — ${usuario.facultad_nombre || 'Mi Facultad'}`
+                    ? `${terminologia.asignaturas} — ${usuario.facultad_nombre || terminologia.ambitoFacultad}`
                     : usuario?.rol === 'jefe_carrera' || usuario?.rol === 'director'
-                    ? `Asignaturas — ${usuario.carrera_nombre || 'Mi Carrera'}`
-                    : 'Mis Asignaturas'}
+                    ? `${terminologia.asignaturas} — ${usuario.carrera_nombre || terminologia.ambitoCarrera}`
+                    : `Mis ${terminologia.asignaturas}`}
                 </h1>
-                <p className="text-xs sm:text-sm text-[#3D3935]/70 mt-0.5">
-                  {isSupervisor
-                    ? 'Supervisa evaluaciones y hojas OMR de los docentes bajo tu ámbito académico'
-                    : 'Selecciona una asignatura para revisar tus evaluaciones y hojas OMR'}
+                <p className="text-xs sm:text-sm text-brand-secondary/70 mt-0.5">
+                  {isSupervisor ? terminologia.subtituloSupervisor : terminologia.subtituloDocente}
                 </p>
               </div>
 
@@ -647,10 +763,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   <select
                     value={docenteFiltro}
                     onChange={(e) => setDocenteFiltro(e.target.value)}
-                    className="px-3 py-1.5 text-xs sm:text-sm bg-white border border-[#DADADA] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] text-[#3D3935]"
-                    title="Filtrar por docente"
+                    className="px-3 py-1.5 text-xs sm:text-sm bg-white border border-[#DADADA] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand text-brand-secondary"
+                    title={`Filtrar por ${terminologia.docente.toLowerCase()}`}
                   >
-                    <option value="all">Todos los docentes ({docentesDisponibles.length})</option>
+                    <option value="all">Todos los {terminologia.docentes.toLowerCase()} ({docentesDisponibles.length})</option>
                     {docentesDisponibles.map((doc) => (
                       <option key={doc} value={doc}>
                         {doc}
@@ -661,13 +777,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
                 {/* Buscador */}
                 <div className="relative flex-1 sm:w-56">
-                  <Search className="w-4 h-4 text-[#3D3935]/45 absolute left-3 top-2.5" />
+                  <Search className="w-4 h-4 text-brand-secondary/45 absolute left-3 top-2.5" />
                   <input
                     type="text"
-                    placeholder="Buscar asignatura..."
+                    placeholder={`Buscar ${terminologia.asignatura.toLowerCase()}...`}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full pl-9 pr-3.5 py-1.5 text-xs sm:text-sm bg-white border border-[#DADADA] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] transition-all text-[#3D3935]"
+                    className="w-full pl-9 pr-3.5 py-1.5 text-xs sm:text-sm bg-white border border-[#DADADA] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand transition-all text-brand-secondary"
                   />
                 </div>
 
@@ -678,9 +794,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                     setAsignaturaNuevaId('');
                     setDocenteNuevoId(usuario?.id || '');
                     setAlternativasNueva(4);
+                    setCreatePruebaError(null);
                     setIsNuevaPruebaModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#DA291C] hover:bg-[#B82116] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand hover:bg-brand-hover text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Nueva Prueba</span>
@@ -691,21 +808,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
             {/* Si está cargando y no hay datos previos */}
             {isLoadingPruebas && pruebasDB.length === 0 ? (
               <div className="bg-white rounded-3xl border border-[#DADADA] shadow-sm p-12 text-center max-w-lg mx-auto space-y-4 my-8">
-                <div className="w-8 h-8 border-3 border-[#DA291C] border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-sm font-semibold text-[#3D3935]">Cargando evaluaciones...</p>
+                <div className="w-8 h-8 border-3 border-brand border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-sm font-semibold text-brand-secondary">Cargando evaluaciones...</p>
               </div>
             ) : pruebasFiltradasPorDocente.length === 0 ? (
               <div className="bg-white rounded-3xl border border-[#DADADA] shadow-sm p-12 text-center max-w-lg mx-auto space-y-5 my-8">
-                <div className="w-16 h-16 rounded-2xl bg-[#DA291C]/10 border border-[#DA291C]/20 text-[#DA291C] flex items-center justify-center mx-auto shadow-sm">
+                <div className="w-16 h-16 rounded-2xl bg-brand/10 border border-brand/20 text-brand flex items-center justify-center mx-auto shadow-sm">
                   <GraduationCap className="w-8 h-8" />
                 </div>
                 <div className="space-y-1.5">
-                  <h3 className="text-xl font-bold text-[#3D3935]">No hay evaluaciones visibles aún</h3>
-                  <p className="text-xs sm:text-sm text-[#3D3935]/70 leading-relaxed">
+                  <h3 className="text-xl font-bold text-brand-secondary">No hay evaluaciones visibles aún</h3>
+                  <p className="text-xs sm:text-sm text-brand-secondary/70 leading-relaxed">
                     {usuario?.rol === 'decano' && !usuario.facultad_id
-                      ? 'Tu cuenta de Decano aún no tiene una Facultad asignada. Solicita al Administrador asignarte una facultad.'
+                      ? `Tu cuenta de ${terminologia.roles.decano} aún no tiene un(a) ${terminologia.facultad} asignado(a). Solicita al Administrador configurarlo.`
                       : (usuario?.rol === 'jefe_carrera' || usuario?.rol === 'director') && !usuario.carrera_id
-                      ? 'Tu cuenta aún no tiene una Carrera asignada. Solicita al Administrador asignarte una carrera.'
+                      ? `Tu cuenta aún no tiene un(a) ${terminologia.carrera} asignado(a). Solicita al Administrador configurarlo.`
                       : 'Comienza creando una evaluación para generar hojas de respuesta OMR y corregirlas automáticamente.'}
                   </p>
                 </div>
@@ -717,9 +834,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                       setAsignaturaNuevaId('');
                       setDocenteNuevoId(usuario?.id || '');
                       setAlternativasNueva(4);
+                      setCreatePruebaError(null);
                       setIsNuevaPruebaModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-2.5 px-6 py-3.5 bg-[#DA291C] hover:bg-[#B82116] text-white rounded-2xl font-bold text-base shadow-lg shadow-[#DA291C]/25 transition-all active:scale-95 cursor-pointer"
+                    className="inline-flex items-center gap-2.5 px-6 py-3.5 bg-brand hover:bg-brand-hover text-white rounded-2xl font-bold text-base shadow-lg transition-all active:scale-95 cursor-pointer"
                   >
                     <Plus className="w-5 h-5" />
                     <span>Crear evaluación</span>
@@ -735,56 +853,56 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   )
                   .map((asigNombre, idx) => {
                     const pruebas = asignaturasAgrupadas[asigNombre] || [];
-                    const colorGradient = ASIGNATURA_GRADIENTS[idx % ASIGNATURA_GRADIENTS.length];
+                    const barClass = ASIGNATURA_BAR_CLASSES[idx % ASIGNATURA_BAR_CLASSES.length];
 
                     return (
                       <div
                         key={asigNombre}
                         onClick={() => handleSelectAsignatura(asigNombre)}
-                        className="bg-white rounded-2xl border border-[#DADADA] hover:border-[#DA291C] shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between overflow-hidden relative"
+                        className="bg-white rounded-2xl border border-[#DADADA] hover:border-brand shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between overflow-hidden relative"
                       >
                         {/* Franja de acento superior */}
-                        <div className={`h-2 w-full bg-gradient-to-r ${colorGradient}`} />
+                        <div className={`h-2 w-full ${barClass}`} />
 
                         <div className="p-6 space-y-4">
                           <div className="flex items-start justify-between gap-2">
-                            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#F5F5F5] text-[#3D3935] border border-[#DADADA]">
+                            <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#F5F5F5] text-brand-secondary border border-[#DADADA] tabular-nums">
                               {pruebas.length} {pruebas.length === 1 ? 'Evaluación' : 'Evaluaciones'}
                             </span>
-                            <span className="text-xs text-[#3D3935]/55 group-hover:text-[#DA291C] transition-colors flex items-center font-medium">
+                            <span className="text-xs text-brand-secondary/55 group-hover:text-brand transition-colors flex items-center font-medium">
                               Ver Pruebas <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
                             </span>
                           </div>
 
                           <div>
-                            <h3 className="text-lg font-bold text-[#3D3935] group-hover:text-[#DA291C] transition-colors tracking-tight">
+                            <h3 className="text-lg font-bold text-brand-secondary group-hover:text-brand transition-colors tracking-tight">
                               {asigNombre}
                             </h3>
-                            <p className="text-xs text-[#3D3935]/65 mt-1">
-                              Universidad Autónoma de Chile
+                            <p className="text-xs text-brand-secondary/65 mt-1">
+                              {instName}
                             </p>
                           </div>
 
                           {/* Métricas rápidas de la asignatura */}
                           <div className="pt-3 border-t border-[#DADADA]/60 grid grid-cols-2 gap-3 text-xs">
-                            <div className="flex items-center gap-2 text-[#3D3935]/75">
-                              <ClipboardList className="w-4 h-4 text-[#3D3935]/45" />
+                            <div className="flex items-center gap-2 text-brand-secondary/75">
+                              <ClipboardList className="w-4 h-4 text-brand-secondary/45" />
                               <span>
-                                <strong className="text-[#3D3935] font-semibold">{pruebas.length}</strong> {pruebas.length === 1 ? 'prueba' : 'pruebas'}
+                                <strong className="text-brand-secondary font-semibold tabular-nums">{pruebas.length}</strong> {pruebas.length === 1 ? 'prueba' : 'pruebas'}
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-2 text-[#3D3935]/75">
-                              <FileText className="w-4 h-4 text-[#3D3935]/45" />
+                            <div className="flex items-center gap-2 text-brand-secondary/75">
+                              <FileText className="w-4 h-4 text-brand-secondary/45" />
                               <span>Formato OMR</span>
                             </div>
                           </div>
                         </div>
 
                         {/* Footer de tarjeta */}
-                        <div className="px-6 py-3 bg-[#F5F5F5] border-t border-[#DADADA]/70 flex items-center justify-between text-xs text-[#3D3935]/70">
+                        <div className="px-6 py-3 bg-[#F5F5F5] border-t border-[#DADADA]/70 flex items-center justify-between text-xs text-brand-secondary/70">
                           <span>Gestión de Evaluaciones</span>
-                          <span className="font-semibold text-[#DA291C] text-[11px]">Acceder</span>
+                          <span className="font-semibold text-brand text-[11px]">Acceder</span>
                         </div>
                       </div>
                     );
@@ -805,22 +923,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                 <button
                   type="button"
                   onClick={handleVolverAAsignaturas}
-                  className="p-2 text-[#3D3935]/75 hover:text-[#3D3935] hover:bg-[#EAEAEA] rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
-                  title="Volver al listado de asignaturas"
+                  className="p-2 text-brand-secondary/75 hover:text-brand-secondary hover:bg-[#EAEAEA] rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+                  title={`Volver al listado de ${terminologia.asignaturas.toLowerCase()}`}
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Volver a Asignaturas</span>
+                  <span className="hidden sm:inline">Volver a {terminologia.asignaturas}</span>
                 </button>
 
                 <div className="h-6 w-px bg-[#DADADA] hidden sm:block" />
 
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#DA291C]">
-                      Asignatura
+                    <span className="text-xs font-bold uppercase tracking-wider text-brand">
+                      {terminologia.asignatura}
                     </span>
                   </div>
-                  <h1 className="text-xl sm:text-2xl font-bold text-[#3D3935] tracking-tight">
+                  <h1 className="text-xl sm:text-2xl font-bold text-brand-secondary tracking-tight">
                     {selectedAsignatura}
                   </h1>
                 </div>
@@ -832,9 +950,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                 onClick={() => {
                   setAsignaturaNueva(selectedAsignatura || '');
                   setAlternativasNueva(4);
+                  setCreatePruebaError(null);
                   setIsNuevaPruebaModalOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#DA291C] hover:bg-[#B82116] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-brand hover:bg-brand-hover text-white rounded-xl text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Nueva Prueba</span>
@@ -861,18 +980,18 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
               )}
 
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#3D3935]/70">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-brand-secondary/70">
                   Evaluaciones Programadas ({pruebasActuales.length})
                 </h3>
-                <span className="text-xs text-[#3D3935]/55">
+                <span className="text-xs text-brand-secondary/55">
                   Haz clic en una prueba para abrir su panel de control
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3">
                 {pruebasActuales.length === 0 ? (
-                  <div className="p-8 text-center bg-white rounded-2xl border border-[#DADADA] text-[#3D3935]/55 text-xs">
-                    No hay pruebas creadas para esta asignatura.
+                  <div className="p-8 text-center bg-white rounded-2xl border border-[#DADADA] text-brand-secondary/55 text-xs">
+                    No hay pruebas creadas para esta {terminologia.asignatura.toLowerCase()}.
                   </div>
                 ) : (
                   pruebasActuales.map((pru) => {
@@ -897,15 +1016,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                       <div
                         key={pru.id}
                         onClick={() => handleSelectPrueba(pru)}
-                        className="bg-white rounded-2xl border border-[#DADADA] hover:border-[#DA291C] shadow-xs hover:shadow-md transition-all p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer group"
+                        className="bg-white rounded-2xl border border-[#DADADA] hover:border-brand shadow-xs hover:shadow-md transition-all p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer group"
                       >
                         <div className="flex items-start gap-4">
-                          <div className="w-10 h-10 rounded-xl bg-[#DA291C]/10 border border-[#DA291C]/20 text-[#DA291C] flex items-center justify-center shrink-0 group-hover:bg-[#DA291C] group-hover:text-white transition-colors">
+                          <div className="w-10 h-10 rounded-xl bg-brand/10 border border-brand/20 text-brand flex items-center justify-center shrink-0 group-hover:bg-brand group-hover:text-white transition-colors">
                             <ClipboardList className="w-5 h-5" />
                           </div>
                           <div>
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-[#3D3935]/70">
-                              <span className="font-mono text-[11px] text-[#3D3935]/50">{String(pru.id).slice(0, 12)}</span>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-brand-secondary/70">
+                              <span className="font-mono text-[11px] text-brand-secondary/50">{String(pru.id).slice(0, 12)}</span>
                               <span>•</span>
                               <span className="flex items-center gap-1">
                                 <Calendar className="w-3.5 h-3.5" /> {fechaTexto}
@@ -913,22 +1032,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                               {(pru.docente_nombre_display || pru.nombre_docente) && (
                                 <>
                                   <span>•</span>
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5F5F5] text-[#3D3935] border border-[#DADADA] font-medium text-[11px]">
-                                    <Users className="w-3 h-3 text-[#3D3935]/60" />
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5F5F5] text-brand-secondary border border-[#DADADA] font-medium text-[11px]">
+                                    <Users className="w-3 h-3 text-brand-secondary/60" />
                                     {pru.docente_nombre_display || pru.nombre_docente}
                                   </span>
                                 </>
                               )}
                               {pru.carrera_nombre && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#DA291C]/10 text-[#DA291C] font-medium text-[11px]">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-brand/10 text-brand font-medium text-[11px]">
                                   {pru.carrera_nombre}
                                 </span>
                               )}
                             </div>
-                            <h4 className="text-base font-bold text-[#3D3935] group-hover:text-[#DA291C] transition-colors mt-0.5">
+                            <h4 className="text-base font-bold text-brand-secondary group-hover:text-brand transition-colors mt-0.5">
                               {nombrePrueba}
                             </h4>
-                            <div className="flex items-center gap-3 mt-1.5 text-xs text-[#3D3935]/70">
+                            <div className="flex items-center gap-3 mt-1.5 text-xs text-brand-secondary/70">
                               <span>{numPreguntas} Preguntas</span>
                               <span>•</span>
                               <span>{numAlternativas} Alternativas (A - {numAlternativas === 5 ? 'E' : 'D'})</span>
@@ -940,7 +1059,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
                         <div className="flex items-center justify-between sm:justify-end gap-3 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#DADADA]/60">
                           {getEstadoBadge(estadoPrueba)}
-                          <span className="text-xs text-[#3D3935]/55 group-hover:text-[#DA291C] font-semibold flex items-center gap-1 transition-colors">
+                          <span className="text-xs text-brand-secondary/55 group-hover:text-brand font-semibold flex items-center gap-1 transition-colors">
                             Gestionar <ChevronRight className="w-4 h-4" />
                           </span>
                           <div
@@ -961,8 +1080,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                               title={pru.hojas_impresas ? "Prueba impresa (Edición bloqueada)" : "Editar prueba"}
                               className={`p-2 rounded-lg transition-colors cursor-pointer ${
                                 pru.hojas_impresas 
-                                  ? 'text-[#3D3935]/25 hover:bg-[#F5F5F5] cursor-not-allowed' 
-                                  : 'text-[#3D3935]/55 hover:text-[#3D3935] hover:bg-[#F5F5F5]'
+                                  ? 'text-brand-secondary/25 hover:bg-[#F5F5F5] cursor-not-allowed' 
+                                  : 'text-brand-secondary/55 hover:text-brand-secondary hover:bg-[#F5F5F5]'
                               }`}
                             >
                               <Pencil className="w-4 h-4" />
@@ -1023,9 +1142,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       {/* MODAL: NUEVA PRUEBA */}
       {/* ======================================================== */}
       {isNuevaPruebaModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#3D3935]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-brand-secondary/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-[#DADADA] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 bg-[#3D3935] text-white flex items-center justify-between border-b-2 border-[#DA291C]">
+            <div className="px-6 py-4 bg-brand-secondary text-white flex items-center justify-between border-b-2 border-brand">
               <div>
                 <h3 className="font-bold text-base">Crear Nueva Evaluación</h3>
                 <p className="text-xs text-white/70 mt-0.5">
@@ -1042,15 +1161,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
             </div>
 
             <form onSubmit={handleCrearNuevaPrueba} className="p-6 space-y-4">
+              {createPruebaError && (
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+                  {createPruebaError}
+                </div>
+              )}
+
               {isAdmin && usuariosCatalog.length > 0 && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#3D3935] mb-1">
-                    Docente Responsable
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
+                    {terminologia.docente} Responsable
                   </label>
                   <select
                     value={docenteNuevoId}
                     onChange={(e) => setDocenteNuevoId(e.target.value)}
-                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                   >
                     {usuariosCatalog.map((u) => (
                       <option key={u.id} value={u.id}>
@@ -1062,15 +1187,15 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#3D3935] mb-1">
-                  Asignatura
+                <label className="block text-xs font-semibold text-brand-secondary mb-1">
+                  {terminologia.asignatura}
                 </label>
                 {selectedAsignatura ? (
                   <input
                     type="text"
                     disabled
                     value={selectedAsignatura}
-                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl font-medium text-[#3D3935]/70"
+                    className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl font-medium text-brand-secondary/70"
                   />
                 ) : (
                   <div className="space-y-2">
@@ -1082,9 +1207,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                           const found = asignaturasCatalog.find((a) => String(a.id) === e.target.value);
                           if (found) setAsignaturaNueva(found.nombre);
                         }}
-                        className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                        className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                       >
-                        <option value="">-- Escribir manualmente o elegir asignatura del catálogo --</option>
+                        <option value="">-- Escribir manualmente o elegir {terminologia.asignatura.toLowerCase()} del catálogo --</option>
                         {asignaturasCatalog.map((a) => (
                           <option key={a.id} value={a.id}>
                             {a.nombre} {a.carrera_nombre ? `(${a.carrera_nombre})` : ''}
@@ -1096,10 +1221,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                       <input
                         type="text"
                         required={!asignaturaNuevaId}
-                        placeholder="Ej: Cálculo Multivariable"
+                        placeholder={terminologia.asignaturaPlaceholder}
                         value={asignaturaNueva}
                         onChange={(e) => setAsignaturaNueva(e.target.value)}
-                        className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                        className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                       />
                     )}
                   </div>
@@ -1107,21 +1232,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                <label className="block text-xs font-semibold text-brand-secondary mb-1">
                   Nombre de la Prueba / Evaluación
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Solemne I - Integrales Dobles"
+                  placeholder={terminologia.evaluacionEjemplo}
                   value={nombrePruebaNueva}
                   onChange={(e) => setNombrePruebaNueva(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                <label className="block text-xs font-semibold text-brand-secondary mb-1">
                   Cantidad de Preguntas
                 </label>
                 <input
@@ -1131,19 +1256,19 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   required
                   value={preguntasNueva}
                   onChange={(e) => setPreguntasNueva(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935] transition-colors"
+                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary transition-colors"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
                     Alternativas
                   </label>
                   <select
                     value={alternativasNueva}
                     onChange={(e) => setAlternativasNueva((parseInt(e.target.value) as 4 | 5) || 4)}
-                    className="w-full px-3 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                    className="w-full px-3 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                   >
                     <option value={4}>4 (A - D)</option>
                     <option value={5}>5 (A - E)</option>
@@ -1151,13 +1276,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
                     Formas / Versiones
                   </label>
                   <select
                     value={formasNueva}
                     onChange={(e) => setFormasNueva((parseInt(e.target.value) as 1 | 2 | 3 | 4) || 1)}
-                    className="w-full px-3 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                    className="w-full px-3 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                   >
                     <option value={1}>1 Forma</option>
                     <option value={2}>2 Formas</option>
@@ -1172,7 +1297,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   type="button"
                   disabled={isSaving}
                   onClick={() => setIsNuevaPruebaModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-[#3D3935]/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-brand-secondary/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -1181,8 +1306,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   disabled={isSaving}
                   className={`px-5 py-2 rounded-xl text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2 ${
                     isSaving
-                      ? 'bg-[#DA291C]/60 text-white cursor-not-allowed opacity-80'
-                      : 'bg-[#DA291C] hover:bg-[#B82116] text-white cursor-pointer active:scale-[0.98]'
+                      ? 'bg-brand/60 text-white cursor-not-allowed opacity-80'
+                      : 'bg-brand hover:bg-brand-hover text-white cursor-pointer active:scale-[0.98]'
                   }`}
                 >
                   {isSaving ? (
@@ -1204,9 +1329,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       {/* MODAL: EDITAR PRUEBA */}
       {/* ======================================================== */}
       {editingPrueba && (
-        <div className="fixed inset-0 z-50 bg-[#3D3935]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-brand-secondary/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-[#DADADA] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 bg-[#3D3935] text-white flex items-center justify-between border-b-2 border-[#DA291C]">
+            <div className="px-6 py-4 bg-brand-secondary text-white flex items-center justify-between border-b-2 border-brand">
               <div>
                 <h3 className="font-bold text-base">Editar Evaluación</h3>
                 <p className="text-xs text-white/70 mt-0.5">
@@ -1225,21 +1350,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
 
             <form onSubmit={handleGuardarEdicionPrueba} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                <label className="block text-xs font-semibold text-brand-secondary mb-1">
                   Nombre de la Prueba / Evaluación
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ej: Solemne I - Integrales Dobles"
+                  placeholder={terminologia.evaluacionEjemplo}
                   value={editNombre}
                   onChange={(e) => setEditNombre(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                <label className="block text-xs font-semibold text-brand-secondary mb-1">
                   Cantidad de Preguntas
                 </label>
                 <input
@@ -1249,13 +1374,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   required
                   value={editPreguntas}
                   onChange={(e) => setEditPreguntas(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] font-medium text-[#3D3935]"
+                  className="w-full px-3.5 py-2 text-sm bg-[#F5F5F5] border border-[#DADADA] rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand/20 focus:border-brand font-medium text-brand-secondary"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
                     Alternativas
                   </label>
                   <select
@@ -1264,8 +1389,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                     disabled={editingPrueba?.hojas_impresas}
                     className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none font-medium transition-colors ${
                       editingPrueba?.hojas_impresas
-                        ? 'bg-[#DADADA]/60 border-[#DADADA] text-[#3D3935]/50 cursor-not-allowed'
-                        : 'bg-[#F5F5F5] border-[#DADADA] focus:bg-white focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] text-[#3D3935]'
+                        ? 'bg-[#DADADA]/60 border-[#DADADA] text-brand-secondary/50 cursor-not-allowed'
+                        : 'bg-[#F5F5F5] border-[#DADADA] focus:bg-white focus:ring-2 focus:ring-brand/20 focus:border-brand text-brand-secondary'
                     }`}
                   >
                     <option value={4}>4 (A - D)</option>
@@ -1274,7 +1399,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#3D3935] mb-1">
+                  <label className="block text-xs font-semibold text-brand-secondary mb-1">
                     Formas / Versiones
                   </label>
                   <select
@@ -1283,8 +1408,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                     disabled={editingPrueba?.hojas_impresas}
                     className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none font-medium transition-colors ${
                       editingPrueba?.hojas_impresas
-                        ? 'bg-[#DADADA]/60 border-[#DADADA] text-[#3D3935]/50 cursor-not-allowed'
-                        : 'bg-[#F5F5F5] border-[#DADADA] focus:bg-white focus:ring-2 focus:ring-[#DA291C]/20 focus:border-[#DA291C] text-[#3D3935]'
+                        ? 'bg-[#DADADA]/60 border-[#DADADA] text-brand-secondary/50 cursor-not-allowed'
+                        : 'bg-[#F5F5F5] border-[#DADADA] focus:bg-white focus:ring-2 focus:ring-brand/20 focus:border-brand text-brand-secondary'
                     }`}
                   >
                     <option value={1}>1 Forma</option>
@@ -1300,7 +1425,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   type="button"
                   disabled={isUpdatingPrueba}
                   onClick={() => setEditingPrueba(null)}
-                  className="px-4 py-2 text-xs font-semibold text-[#3D3935]/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-brand-secondary/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -1309,8 +1434,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   disabled={isUpdatingPrueba || editingPrueba?.hojas_impresas}
                   className={`px-5 py-2 rounded-xl text-xs font-bold shadow-sm transition-all inline-flex items-center gap-2 ${
                     (isUpdatingPrueba || editingPrueba?.hojas_impresas)
-                      ? 'bg-[#DADADA] text-[#3D3935]/50 cursor-not-allowed'
-                      : 'bg-[#DA291C] hover:bg-[#B82116] text-white cursor-pointer active:scale-[0.98]'
+                      ? 'bg-[#DADADA] text-brand-secondary/50 cursor-not-allowed'
+                      : 'bg-brand hover:bg-brand-hover text-white cursor-pointer active:scale-[0.98]'
                   }`}
                 >
                   {isUpdatingPrueba ? (
@@ -1332,9 +1457,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       {/* MODAL: CONFIRMAR ELIMINACIÓN DE PRUEBA */}
       {/* ======================================================== */}
       {pruebaAEliminar && (
-        <div className="fixed inset-0 z-50 bg-[#3D3935]/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-brand-secondary/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-[#DADADA] overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 bg-[#DA291C] text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-brand text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <AlertTriangle className="w-5 h-5 text-white/90 shrink-0" />
                 <h3 className="font-bold text-base">Eliminar Evaluación</h3>
@@ -1353,14 +1478,14 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
             </div>
 
             <div className="p-6 space-y-4">
-              <p className="text-sm text-[#3D3935]/85 leading-relaxed">
+              <p className="text-sm text-brand-secondary/85 leading-relaxed">
                 ¿Estás seguro de que deseas eliminar{' '}
-                <strong className="text-[#3D3935]">&ldquo;{pruebaAEliminar.nombre}&rdquo;</strong>?
+                <strong className="text-brand-secondary">&ldquo;{pruebaAEliminar.nombre}&rdquo;</strong>?
                 Esta acción también eliminará sus resultados asociados y no se puede deshacer.
               </p>
 
               {deleteError && (
-                <div className="p-3 rounded-xl bg-[#DA291C]/10 border border-[#DA291C]/30 text-xs font-medium text-[#DA291C]">
+                <div className="p-3 rounded-xl bg-brand/10 border border-brand/30 text-xs font-medium text-brand">
                   {deleteError}
                 </div>
               )}
@@ -1373,7 +1498,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                     setPruebaAEliminar(null);
                     setDeleteError(null);
                   }}
-                  className="px-4 py-2 text-xs font-semibold text-[#3D3935]/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-semibold text-brand-secondary/75 hover:bg-[#F5F5F5] rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>
@@ -1381,7 +1506,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
                   type="button"
                   disabled={isDeletingPrueba}
                   onClick={() => handleEliminarPrueba(pruebaAEliminar.id)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#DA291C] hover:bg-[#B82116] text-white shadow-sm transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-brand hover:bg-brand-hover text-white shadow-sm transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   {isDeletingPrueba ? (
                     <>
@@ -1405,17 +1530,25 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
       {/* CRÉDITOS INSTITUCIONALES Y VERSIÓN (SUTIL)               */}
       {/* ======================================================== */}
       <footer className="mt-auto border-t border-[#DADADA]/70 bg-white/50">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-[11px] text-[#3D3935]/55">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-[11px] text-brand-secondary/55">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-[#3D3935]/75">EvalUA</span>
-            <span className="text-[#3D3935]/30">·</span>
-            <span>Evaluación y lectura automática.</span>
+            <span className="font-semibold text-brand-secondary/75">{appName}</span>
+            <span className="text-brand-secondary/30">·</span>
+            <span>{subtitle}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 text-center sm:text-right">
             <span>
-              Desarrollado por <span className="font-medium text-[#3D3935]/75">Departamento TIC, Sede Talca</span> · Universidad Autónoma de Chile
+              {isDefaultInstance ? (
+                <>
+                  Desarrollado por <span className="font-medium text-brand-secondary/75">Departamento TIC, Sede Talca</span> · Universidad Autónoma de Chile
+                </>
+              ) : (
+                <>
+                  <span className="font-medium text-brand-secondary/75">{instName}</span> · {terminologia.modalidadLabel}
+                </>
+              )}
             </span>
-            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[#DADADA] bg-white text-[#3D3935]/65">
+            <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-[#DADADA] bg-white text-brand-secondary/65">
               v1.0.0
             </span>
           </div>
@@ -1430,6 +1563,22 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({ usuario, onL
           onClose={() => setIsAdminOpen(false)}
           onDataChanged={() => {
             fetchPruebas();
+            fetchCatalogos();
+          }}
+        />
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL: CONSOLA SUPER ADMIN (MULTI-INSTANCIA / SUSCRIPCIONES) */}
+      {/* ======================================================== */}
+      {isSuperAdminOpen && isSuperAdmin && (
+        <SuperAdminConsole
+          onClose={() => setIsSuperAdminOpen(false)}
+          activeInstanceId={activeInstanceId}
+          onEnterInstance={handleEnterInstance}
+          onInstancesChanged={() => {
+            void fetchPruebas();
+            void fetchCatalogos();
           }}
         />
       )}
